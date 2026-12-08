@@ -34,3 +34,6 @@ vite.config.ts.timestamp-*
 packages/*/dist
 packages/engine/README.md
 packages/engine/LICENSE
+
+# Fonts for local experiments only: not ours to redistribute
+/static/local-fonts

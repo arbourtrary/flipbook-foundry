@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { base } from '$app/paths';
 	import Slider from '../forge/Slider.svelte';
 	import { DEFAULT_BAKE, type BakeOptions } from '$sandstone/bake';
 	import { endings, type Ending } from '$sandstone/piles';
@@ -10,10 +11,43 @@
 	import type { Built } from '$sandstone/font';
 	import { zip } from '$sandstone/zip';
 	import { erode, type Eroded } from '$sandstone/runtime';
+	import SandStrip from './SandStrip.svelte';
 
 	// An OFL old-style serif with a full lowercase.
 	const DEMO = 'https://cdn.jsdelivr.net/fontsource/fonts/eb-garamond@latest/latin-400-normal.ttf';
 	const DEMO_NAME = 'EB Garamond';
+	// Fonts of different build, to see how each weathers: open-licensed ones
+	// from Fontsource, and any kept in static/local-fonts (not committed),
+	// listed only when their file is there.
+	const cdn = (id: string) => `https://cdn.jsdelivr.net/fontsource/fonts/${id}@latest/latin-400-normal.ttf`;
+	const PRESETS = [
+		{ name: DEMO_NAME, url: DEMO },
+		{ name: 'Playfair Display', url: cdn('playfair-display') },
+		{ name: 'Cinzel', url: cdn('cinzel') },
+		{ name: 'Inter', url: cdn('inter') },
+		{ name: 'Space Mono', url: cdn('space-mono') },
+		{ name: 'Pacifico', url: cdn('pacifico') }
+	];
+	const LOCAL = [
+		{ name: 'Alvarado', file: 'Alvarado-Regular.otf' },
+		{ name: 'Alvarado Italic', file: 'Alvarado-RegularItalic.otf' },
+		{ name: 'Alvarado Bold', file: 'Alvarado-Bold.otf' }
+	];
+	let presets = $state(PRESETS);
+	let preset = $state(DEMO_NAME);
+	async function usePreset(name: string) {
+		const p = presets.find((x) => x.name === name);
+		if (!p) return;
+		preset = name;
+		chosen = true;
+		try {
+			const r = await fetch(p.url);
+			if (!r.ok) throw new Error(String(r.status));
+			await load(await r.arrayBuffer(), p.name);
+		} catch {
+			error = `${p.name} could not be fetched.`;
+		}
+	}
 	const SAMPLE = `I met a traveller from an antique land,
 Who said—“Two vast and trunkless legs of stone
 Stand in the desert. Near them, on the sand,
@@ -161,10 +195,13 @@ the lone and level sands stretch far away.`;
 	let upm = 1000;
 	async function load(buf: ArrayBuffer, name: string) {
 		try {
-			let b = new Uint8Array(buf);
+			const b = new Uint8Array(buf);
+			// No WOFF2 decoder runs in the browser yet (wawoff2's WebAssembly
+			// build only exports itself under Node).
 			if (String.fromCharCode(...b.subarray(0, 4)) === 'wOF2') {
-				const { default: wawoff } = await import('wawoff2');
-				b = new Uint8Array(await wawoff.decompress(b));
+				status = built ? 'ready' : 'error';
+				error = `${name} is WOFF2, which the browser cannot open here yet. Use its TTF, OTF or WOFF.`;
+				return;
 			}
 			const { parseFont, glyphInputs } = await import('$sandstone/bake');
 			const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
@@ -221,6 +258,7 @@ the lone and level sands stretch far away.`;
 	async function pick(file: File | undefined) {
 		if (!file) return;
 		chosen = true;
+		preset = file.name;
 		await load(await file.arrayBuffer(), file.name.replace(/\.[^.]+$/, ''));
 	}
 	function drop(e: DragEvent) {
@@ -228,14 +266,11 @@ the lone and level sands stretch far away.`;
 		pick(e.dataTransfer?.files[0]);
 	}
 
-	// WOFF2 when the compressor loads; the OTFs are always there.
-	async function woff2(font: ArrayBuffer): Promise<Uint8Array | null> {
-		try {
-			const { default: wawoff } = await import('wawoff2');
-			return new Uint8Array(await wawoff.compress(new Uint8Array(font)));
-		} catch {
-			return null;
-		}
+	// WOFF2 needs a Brotli compressor, and none runs in the browser yet
+	// (wawoff2's WebAssembly build only exports itself under Node), so the
+	// kit ships TrueType; the CLI writes WOFF2.
+	async function woff2(_font: ArrayBuffer): Promise<Uint8Array | null> {
+		return null;
 	}
 
 	async function download() {
@@ -404,6 +439,14 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 			frame = frame + 1 >= frames ? 0 : frame + 1;
 		};
 		raf = requestAnimationFrame(tick);
+		for (const l of LOCAL) {
+			const url = `${base}/local-fonts/${l.file}`;
+			fetch(url, { method: 'HEAD' })
+				.then((r) => {
+					if (r.ok && (r.headers.get('content-type') ?? '').includes('font')) presets = [...presets, { name: l.name, url }];
+				})
+				.catch(() => undefined);
+		}
 		fetch(DEMO)
 			.then((r) => r.arrayBuffer())
 			.then((b) => (chosen ? undefined : load(b, DEMO_NAME)))
@@ -431,6 +474,12 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 	<header>
 		<h1>{fontName} Sandstone</h1>
 		<div class="actions">
+			<select class="quiet preset" value={preset} onchange={(e) => usePreset(e.currentTarget.value)} aria-label="Font">
+				{#each presets as p (p.name)}
+					<option value={p.name}>{p.name}</option>
+				{/each}
+				{#if !presets.some((p) => p.name === preset)}<option value={preset}>{fontName}</option>{/if}
+			</select>
 			<button class="quiet" onclick={() => picker?.click()}>Choose a font</button>
 			<button class="primary" disabled={!built || status !== 'ready'} onclick={download}>Download</button>
 			<input bind:this={picker} type="file" accept=".ttf,.otf,.woff,.woff2" hidden onchange={(e) => pick((e.currentTarget as HTMLInputElement).files?.[0])} />
@@ -483,6 +532,12 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 			{/if}
 		</div>
 	</section>
+
+	{#if built && family && built.manifest.chars[ch]}
+		<section class="strips">
+			<SandStrip {ch} frames={built.manifest.chars[ch]} {family} />
+		</section>
+	{/if}
 </main>
 
 {#if import.meta.env.DEV}
@@ -494,6 +549,9 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 {/if}
 
 <style>
+	.strips {
+		margin-top: var(--space-12);
+	}
 	main {
 		max-width: var(--container);
 		margin: 0 auto;
@@ -546,6 +604,12 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 		border: none;
 		padding: 0;
 		color: var(--ink);
+	}
+	.preset {
+		font: var(--weight-medium) var(--size-14) / 1 var(--font-sans);
+		cursor: pointer;
+		max-width: 12rem;
+		text-overflow: ellipsis;
 	}
 	.quiet:hover,
 	.link:hover {
