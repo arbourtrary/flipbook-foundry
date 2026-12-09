@@ -363,6 +363,22 @@ export class World {
 				q.push(j);
 			}
 		}
+		// The root: what is buried below the baseline holds while the letter
+		// above stands, and wears back from its tip toward the ground as the
+		// letter above goes, so it is gone by the time the letter is a heap.
+		// Ground water alone would thin it evenly from every side, and a
+		// descender would keep its clean shape (the ring of a g) long after
+		// the rest had fallen to sand.
+		let open = 0;
+		for (let i = r0 * cols; i < n; i++) if (depth[i] === 1) open++;
+		if (this.open0 < 0) {
+			this.open0 = open;
+			for (let i = 0; i < r0 * cols; i++) if (kind[i] === STONE) this.rootDepth = Math.max(this.rootDepth, r0 - ((i / cols) | 0));
+		}
+		const rooted = this.open0 >= 12;
+		if (rooted) this.openFrac = Math.min(this.openFrac, open / this.open0);
+		// Rows of root allowed to stand; the front leads the letter a little.
+		const front = this.rootDepth * this.openFrac ** 0.8;
 		const lever = p.gradual ? this.reach() : null;
 		const w = p.wind;
 		// The windward face takes the blast; the lee is sheltered.
@@ -378,7 +394,20 @@ export class World {
 				const soil =
 					(this.at(c - 1, r) === ROCK ? 1 : 0) + (this.at(c + 1, r) === ROCK ? 1 : 0) + (this.at(c, r - 1) === ROCK ? 1 : 0) + (this.at(c, r + 1) === ROCK ? 1 : 0);
 				const air = depth[i] === 1 ? 1 : 0;
-				if (soil + air) this.cement[i] -= (p.rate * 0.7 * (soil + air) * (0.55 + 0.9 * this.rng())) / this.hard[i];
+				if (!(soil + air)) continue;
+				if (!rooted) {
+					// Nothing stands above (an underscore): it only dissolves.
+					this.cement[i] -= (p.rate * 0.7 * (soil + air) * (0.55 + 0.9 * this.rng())) / this.hard[i];
+					continue;
+				}
+				// A ragged front, fixed per column, so the root crumbles rather
+				// than being cut level.
+				let h = Math.imul((c + 1) * 2654435761, 0x9e3779b1 ^ p.seed) >>> 0;
+				h = (h ^ (h >>> 13)) >>> 0;
+				const ragged = ((h % 1000) / 1000 - 0.5) * 4;
+				const past = r0 - r - (front + ragged);
+				const k = past > 0 ? 5 : 0.12;
+				this.cement[i] -= (p.rate * k * (soil + air) * (0.55 + 0.9 * this.rng())) / this.hard[i];
 				continue;
 			}
 			if (depth[i] === 255) continue;
@@ -844,6 +873,11 @@ export class World {
 	private initial = 0;
 	/** Something this step may have cut stone loose: the loose-stone check must run. */
 	private risky = true;
+	/** Stone above ground that air reached at the start, and the share still reached since (never rising). */
+	private open0 = -1;
+	private openFrac = 1;
+	/** Rows the letter reaches below the baseline at the start. */
+	private rootDepth = 0;
 
 	/** Stone that holds by itself, as `supported(true)` seeds it. */
 	private seed(i: number): boolean {
