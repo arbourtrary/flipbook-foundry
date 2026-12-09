@@ -76,7 +76,24 @@ the lone and level sands stretch far away.`;
 	// The whole text at one age, 0 intact … 1 sand: a direct handle on the
 	// erosion, both ways. Letters swap on the next frame; nothing to load.
 	let age = $state(0);
-	function setAge(v: number) {
+	// Irreversible: finished lines fuse into drifts of their width, and the
+	// age only goes forward. Turning it on or off starts again from the text.
+	let irreversible = $state(false);
+	// Bumped to start again from the text: the only undo fused lines have.
+	let restart = $state(0);
+	function restore() {
+		aging = false;
+		cancelAnimationFrame(ageRaf);
+		if (irreversible) restart++;
+		else handle?.reset();
+		worn = 0;
+		age = 0;
+	}
+	function setAge(v: number, input?: HTMLInputElement) {
+		if (irreversible && v < age) {
+			if (input) input.value = String(age);
+			return;
+		}
 		age = v;
 		if (aging) {
 			aging = false;
@@ -95,7 +112,10 @@ the lone and level sands stretch far away.`;
 			return;
 		}
 		if (!handle) return;
-		if (handle.progress() >= 1) handle.reset();
+		if (handle.progress() >= 1) {
+			if (irreversible) return;
+			handle.reset();
+		}
 		aging = true;
 		let last = performance.now();
 		const tick = (t: number) => {
@@ -314,6 +334,7 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 
 	$effect(() => {
 		if (!stage || !built || !family) return;
+		void restart;
 		stage.textContent = text;
 		worn = 0;
 		age = 0;
@@ -321,6 +342,7 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 			manifest: built.manifest,
 			// A playground: every bake starts from whole stone.
 			store: false,
+			irreversible,
 			onChange: (e) => (worn = e.progress)
 		});
 		return () => {
@@ -499,10 +521,14 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 		</label>
 		<label class="age">
 			<span>Age</span>
-			<input type="range" min="0" max="1" step="0.001" value={age} disabled={!built} oninput={(e) => setAge(+e.currentTarget.value)} aria-label="Age of the whole text" />
+			<input type="range" min="0" max="1" step="0.001" value={age} disabled={!built} oninput={(e) => setAge(+e.currentTarget.value, e.currentTarget)} aria-label="Age of the whole text" />
 		</label>
-		<button class="link" disabled={!built} onclick={weatherAll}>{aging ? 'Stop' : 'Weather'}</button>
-		<button class="link" disabled={!worn} onclick={() => { aging = false; handle?.reset(); worn = 0; age = 0; }}>Restore</button>
+		<label class="mode" title="Finished lines fuse into lower drifts of the same width, and the words are gone from the page for good">
+			<input type="checkbox" bind:checked={irreversible} disabled={!built} />
+			<span>Irreversible</span>
+		</label>
+		<button class="link" disabled={!built || (irreversible && worn >= 1)} onclick={weatherAll}>{aging ? 'Stop' : 'Weather'}</button>
+		<button class="link" disabled={!worn} onclick={restore}>Restore</button>
 	</div>
 
 	<section class="bench">
@@ -679,6 +705,19 @@ Weathered with: ${JSON.stringify($state.snapshot(opts), (k, v) => (k === 'chars'
 	}
 	.age input {
 		width: 200px;
+		accent-color: var(--ink);
+	}
+	.mode {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		font-size: var(--size-14);
+		color: var(--ink-2);
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	.mode input {
+		margin: 0;
 		accent-color: var(--ink);
 	}
 	.bench {
