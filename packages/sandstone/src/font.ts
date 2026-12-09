@@ -42,6 +42,46 @@ export interface Manifest {
 	chars: Record<string, number[]>;
 	/** Codepoint ranges of the mounds shared by several characters. */
 	shared: [number, number];
+	/** Units per em. */
+	upm?: number;
+	/** Every character's advance in font units (the same in all its frames). */
+	advances?: Record<string, number>;
+	/**
+	 * Drift tiles for irreversible erosion: tiles[k] is a strip of sand
+	 * 2^k units wide. A fused line is spelt from them (see ruin.ts), so all
+	 * it keeps of its words is how wide they were.
+	 */
+	tiles?: number[];
+}
+
+/** Widths of the drift tiles, 2^0 … 2^TILE_MAX units (glyph coordinates are 16-bit). */
+export const TILE_MAX = 14;
+
+/**
+ * A drift tile: a low strip of sand on the baseline, 2^k units wide. Wide
+ * tiles swell gently, in whole swells, so they meet their neighbours at the
+ * same height whatever order they come in.
+ */
+function tile(k: number, upm: number): Contour[] {
+	const w = 2 ** k;
+	const h = Math.max(1, Math.round(upm * 0.034));
+	if (w < upm * 0.25) return [[0, 0, w, 0, w, h, 0, h]];
+	const swells = Math.max(1, Math.round(w / (upm * 0.9)));
+	// Each swell its own height, the same in every font: nothing to read.
+	const height = (i: number) => {
+		let x = Math.imul((k * 131 + i + 1) ^ 0x5bd1e995, 2654435761) >>> 0;
+		x = (x ^ (x >>> 15)) >>> 0;
+		return upm * (0.012 + 0.03 * ((x % 1000) / 1000));
+	};
+	const steps = Math.max(8, Math.round(w / (upm / 40)));
+	const c: number[] = [0, 0, w, 0];
+	for (let i = steps; i >= 0; i--) {
+		const x = (i / steps) * w;
+		const u = (x / w) * swells;
+		const s = Math.min(swells - 1, Math.floor(u));
+		c.push(Math.round(x), Math.round(h + height(s) * Math.sin(Math.PI * (u - s)) ** 2));
+	}
+	return [c];
 }
 
 export interface Built {
@@ -98,12 +138,22 @@ export function buildFonts(meta: FontMeta, chars: CharFrames[]): Built {
 	}
 	const sharedStart = next;
 	for (const s of shapes.values()) if (!s.cp) s.cp = next++;
+	// The drift tiles come last in the shared range, so they load with the mounds.
+	const tiles: number[] = [];
+	for (let k = 0; k <= TILE_MAX; k++) {
+		const key = `tile:${k}`;
+		shapes.set(key, { key, advance: 2 ** k, contours: tile(k, meta.upm), users: new Set(), cp: next });
+		tiles.push(next++);
+	}
 	const shared: [number, number] = [sharedStart, next - 1];
 
 	const manifest: Manifest = {
 		family: meta.family,
 		chars: Object.fromEntries(chars.map((cf) => [cf.ch, frameKeys[cf.ch].map((k) => shapes.get(k)!.cp)])),
-		shared
+		shared,
+		upm: meta.upm,
+		advances: Object.fromEntries(chars.map((cf) => [cf.ch, Math.round(cf.frames[0].advance)])),
+		tiles
 	};
 	const glyphOf = (s: Shape): SfntGlyph => ({ cp: s.cp, advance: s.advance, contours: s.contours, cmds: s.cmds });
 	const all = [...shapes.values()].sort((a, b) => a.cp - b.cp);

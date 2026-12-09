@@ -102,22 +102,82 @@ const { ref, progress, legible, eroded } = useErode({ manifest });
 <p use:erosion={{ manifest }}>Nothing beside remains.</p>
 ```
 
+### Irreversible erosion (optional)
+
+By default the original text stays in the page and the store keeps only
+wear figures: erosion is something readers see, not something done to the
+text. And it is never quite gone. Until a letter reaches its end, its
+private-use codepoint names it through the manifest; at the end, each
+letter keeps its own width, and in a proportional font most widths belong
+to one letter. A worn-out paragraph in EB Garamond still decodes to the
+right dictionary word nearly every time.
+
+Two options make it final.
+
+`irreversible: true` fuses each line, once every letter on it is gone, into
+one low drift of exactly the same width, spelt from the font's drift tiles
+(2^k units wide, largest first, so a width is spelt only one way). The
+letters leave the page; all that is left of a line is how long it was.
+Lines do not move: the drift is as wide as the words were, and still ends
+in a break.
+
+`keep` makes the worn text itself the only copy. It is loaded first,
+replaces what the page shipped, and is overwritten as the text wears: read,
+merge with whatever other readers did meanwhile, write. A store is two
+functions:
+
+```ts
+import { erode, isSuccessorAll } from 'sandstone';
+
+erode(article, {
+	manifest,
+	irreversible: true,
+	rates: { visit: 76 / 10_000, hover: 0.05, press: 0.5, scroll: 0.02 },
+	keep: {
+		load: () => fetch(url).then((r) => (r.ok ? r.json() : null)),
+		save: (worn) => fetch(url, { method: 'PUT', body: JSON.stringify(worn) })
+	}
+});
+
+// On the server, before every overwrite (sandstone/ruin has no DOM):
+if (!isSuccessorAll(stored, incoming, manifest)) return new Response(null, { status: 409 });
+```
+
+`isSuccessor` accepts a write only if every letter is the same letter at
+the same frame or a later one, nothing else changed, and every newly fused
+line covers finished letters of exactly its width. Nobody with the write
+URL can restore a letter, change one or add one; at most they can wear the
+text further, which anyone can do by reading it.
+
+For it to be unrecoverable, the original must not be anywhere else: not in
+the page's HTML (render a placeholder; the store's copy replaces it), not
+in a feed, and not in the repository. Seed the store once yourself (an
+empty store takes the first text it is sent) and keep the source out of
+git. `keep` implies `forget`: screen readers get the worn text too.
+Elements with markup inside (links, emphasis) are kept text node by text
+node; if the page's structure changes, the stored copy no longer fits it,
+and the page neither shows it nor overwrites it.
+
+A letter is worn out after `frames + ending` frames (76 by default), so
+`visit: 76 / N` wears a text away in about N visits: letters vary in
+hardness, so the first go at about 0.77 N and the last at about 1.4 N.
+
 ### Speed
 
-Weathered glyphs are heavy (dozens of grain contours each), and browsers
-only cache glyphs as bitmaps up to about 256 device pixels: bigger text is
-drawn as paths on every paint, and changing a letter repaints its whole
-paragraph. So by default the text is left alone, invisible but still there
-for layout, selection and screen readers, and a canvas paints each
-letter's current frame from a bitmap made once per glyph and size. A frame
-costs the same at any size. `paint: 'text'` swaps the characters in the
-text instead; it is slower at large sizes and lets lines rewrap, because a
-worn comma or dash is no longer a place a line may break.
+Each letter is its own text node set in the weathered font: changing one
+reshapes only that letter, and the browser caches its glyph after the
+first time. The fonts are TrueType, which browsers draw in a few
+microseconds per glyph; the same outlines in CFF cost about half a
+millisecond each. A governor watches the frame rate and limits how many
+letters change per frame, touched letters first. Worn dashes and hyphens
+are private-use letters and so no longer places a line may break: the
+original break opportunities are measured once and kept with zero-width
+spaces, so lines never rewrap.
 
 Frame 0 of each letter keeps its own codepoint, so the `.ttf` installs and
 types like any font. Later frames are in Plane 15 private use. The CSS
 splits the font by `unicode-range`, so a page downloads only the letters
-it shows, plus the shared mounds once.
+it shows, plus the shared mounds and drift tiles once.
 
 ## The model
 

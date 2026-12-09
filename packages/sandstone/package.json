@@ -10,7 +10,8 @@
 		".": "./src/index.ts",
 		"./react": "./src/react.ts",
 		"./svelte": "./src/svelte.ts",
-		"./engine": "./src/engine.ts"
+		"./engine": "./src/engine.ts",
+		"./ruin": "./src/ruin.ts"
 	},
 	"peerDependencies": {
 		"react": ">=18"

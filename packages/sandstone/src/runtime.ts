@@ -26,6 +26,7 @@
 
 import type { Manifest } from './font';
 import { localStore, type WearStore, type Wear } from './store';
+import { ZWSP, readChar, tileWidth, tilesFor, widthOf, mergeWorn, type TextStore } from './ruin';
 
 export type { Wear, WearStore } from './store';
 
@@ -67,6 +68,22 @@ export interface ErodeOptions {
 	store?: WearStore | false;
 	/** Let the original words go for screen readers too (default false: they keep them). */
 	forget?: boolean;
+	/**
+	 * Irreversible erosion (off by default). Once every letter on a line is
+	 * gone, the line fuses into one drift of the same width, spelt from the
+	 * font's drift tiles: from then on its words are not in the page at all,
+	 * only how wide they were. Lines do not move.
+	 */
+	irreversible?: boolean;
+	/**
+	 * Keep the worn text itself as the only copy (off by default), instead of
+	 * wear figures beside an original. Loaded before anything else and
+	 * overwritten as the text wears; the page should not ship the original
+	 * at all, except once, to seed an empty store. Implies `forget`, and
+	 * replaces `store`. See ruin.ts for `isSuccessor`, the check a shared
+	 * store makes so no one can write the text back.
+	 */
+	keep?: TextStore;
 	/** Called whenever letters change frame. */
 	onChange?: (e: ErodeEvent) => void;
 }
@@ -80,6 +97,8 @@ export interface Eroded {
 	legible(): number;
 	/** Number of letters (reading-order indices run 0 … letters − 1). */
 	readonly letters: number;
+	/** The text as it now is, worn and fused, one string per text node: what `keep` stores. */
+	worn(): string[];
 	/** Wear the letter at a viewport point, as a step there would. */
 	step(x: number, y: number, frames: number): void;
 	/** Wear one letter (reading-order index) by `frames`. */
@@ -112,11 +131,16 @@ interface Letter {
 	/** Reading-order index. */
 	g: number;
 	run: Run;
+	/** Fused into a drift: gone from the page. */
+	fused?: boolean;
 }
 
 interface Run {
 	el: HTMLElement;
 	letters: Letter[];
+	/** The element the text sits in, for its font and break opportunities. */
+	host: Element;
+	em: number;
 }
 
 const caretAt = (x: number, y: number): { node: Node; offset: number } | null => {
@@ -157,7 +181,7 @@ export function wornText(text: string, wear: number[], manifest: Manifest): stri
 	let g = 0;
 	return Array.from(text, (ch) => {
 		const fr = manifest.chars[ch];
-		if (!fr) return ch;
+		if (!fr || fr.length < 2) return ch;
 		return String.fromCodePoint(fr[Math.min(fr.length - 1, Math.max(0, Math.floor(wear[g++] ?? 0)))]);
 	}).join('');
 }
@@ -193,13 +217,83 @@ function breaks(chars: string[], like: Element): Set<number> {
 
 export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 	const rates: Rates = { ...DEFAULT_RATES, ...opts.rates };
-	const store = opts.store === false ? null : (opts.store ?? localStore());
+	const store = opts.keep || opts.store === false ? null : (opts.store ?? localStore());
 	const runs: Run[] = [];
 	const all: Letter[] = [];
 	const byNode = new Map<Node, Letter>();
 	const undo: (() => void)[] = [];
 	const listeners = new Set<(e: ErodeEvent) => void>();
 	if (opts.onChange) listeners.add(opts.onChange);
+
+	const m = opts.manifest;
+	const keep = opts.keep ?? null;
+	const forget = opts.forget || !!keep;
+	const dirty = new Set<Letter>();
+	const hot = new Set<Letter>();
+	// Fused lines: drift tiles, one text node each.
+	const fusedNodes = new Set<Text>();
+
+	/** Set a run's text, original or worn: worn letters come back as letters at their frame. */
+	function fill(run: Run, text: string) {
+		for (const l of run.letters) {
+			byNode.delete(l.node);
+			dirty.delete(l);
+			hot.delete(l);
+		}
+		for (const n of run.el.childNodes) fusedNodes.delete(n as Text);
+		run.letters = [];
+		run.el.textContent = '';
+		const chars = Array.from(text);
+		const items: { c?: string; fused?: string }[] = [];
+		for (let k = 0; k < chars.length; k++) {
+			if (tileWidth(chars[k], m)) {
+				let t = '';
+				while (k < chars.length && tileWidth(chars[k], m)) t += chars[k++];
+				items.push({ fused: t });
+			} else if (chars[k] !== ZWSP) items.push({ c: chars[k] });
+		}
+		// Break where the original would: worn letters read as their letters,
+		// a fused line as one word.
+		const cut = breaks(
+			items.map((it) => (it.fused ? 'x' : (readChar(it.c!, m)?.ch ?? it.c!))),
+			run.host
+		);
+		items.forEach((it, i) => {
+			if (it.fused) {
+				// Tiles may break between them on a narrower page; a fused line
+				// is always followed by a break, as its line was.
+				const t = document.createTextNode(Array.from(it.fused).join(ZWSP));
+				fusedNodes.add(t);
+				run.el.append(t, document.createTextNode(ZWSP));
+				return;
+			}
+			const t = document.createTextNode(it.c!);
+			run.el.append(t);
+			if (cut.has(i)) run.el.append(document.createTextNode(ZWSP));
+			const r = readChar(it.c!, m);
+			const frames = r && m.chars[r.ch];
+			// Characters with one frame (a space) never wear: not letters.
+			if (!r || !frames || frames.length < 2) return;
+			const l: Letter = { node: t, frames, wear: r.frame, shown: r.frame, ch: r.ch, em: run.em, g: 0, run };
+			run.letters.push(l);
+			byNode.set(t, l);
+		});
+	}
+	/** The run as text: what `keep` stores. */
+	function serialize(run: Run): string {
+		let out = '';
+		for (const n of run.el.childNodes) {
+			const t = n as Text;
+			if (fusedNodes.has(t)) out += t.data.split(ZWSP).join('') + ZWSP;
+			else if (t.data !== ZWSP) out += t.data;
+		}
+		return out;
+	}
+	function reindex() {
+		all.length = 0;
+		for (const run of runs) for (const l of run.letters) l.g = all.push(l) - 1;
+		for (const l of all) loadFont(l.ch);
+	}
 
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 	const nodes: Text[] = [];
@@ -208,50 +302,38 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 	for (const node of nodes) {
 		const text = node.data;
 		texts.push(text);
-		const chars = Array.from(text);
 		const host = node.parentElement ?? root;
 		const em = parseFloat(getComputedStyle(host).fontSize) || 16;
-		const cut = breaks(chars, host);
 		// The letters, each its own text node, in a span of their own; the
 		// original words stay beside it for screen readers unless forgotten.
 		const wrap = document.createElement('span');
 		wrap.setAttribute('aria-hidden', 'true');
-		const run: Run = { el: wrap, letters: [] };
-		chars.forEach((ch, i) => {
-			const t = document.createTextNode(ch);
-			wrap.append(t);
-			if (cut.has(i)) wrap.append(document.createTextNode('​'));
-			const frames = opts.manifest.chars[ch];
-			if (!frames) return;
-			const l: Letter = { node: t, frames, wear: 0, shown: 0, ch, em, g: all.length, run };
-			all.push(l);
-			run.letters.push(l);
-			byNode.set(t, l);
-		});
-		const sr = opts.forget ? null : document.createElement('span');
+		const run: Run = { el: wrap, letters: [], host, em };
+		fill(run, text);
+		const sr = forget ? null : document.createElement('span');
 		if (sr) {
 			sr.style.cssText = SR_ONLY;
 			sr.textContent = text;
 		}
 		node.replaceWith(wrap, ...(sr ? [sr] : []));
 		undo.push(() => {
+			// Irreversible erosion leaves the page as worn as it is.
+			if (keep || opts.irreversible) node.data = serialize(run);
 			wrap.replaceWith(node);
 			sr?.remove();
 		});
 		runs.push(run);
 	}
-	const letters = all.length;
+	for (const run of runs) for (const l of run.letters) l.g = all.push(l) - 1;
 	const id = textId(texts.join('\u0000'));
 	// This session's wear not yet handed to the store.
-	const pending = new Float32Array(letters);
+	const pending = new Float32Array(all.length);
 	let visits = 0;
 
 	const target = (l: Letter) => Math.min(l.frames.length - 1, Math.floor(l.wear));
 
 	// ----- showing wear, within the frame budget -----
 
-	const dirty = new Set<Letter>();
-	const hot = new Set<Letter>();
 	let raf = 0;
 	let lastCause: Cause = 'set';
 	let unsaved = false;
@@ -283,6 +365,11 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 		let left = Math.ceil(budget);
 		let changed = 0;
 		const show = (l: Letter) => {
+			if (l.fused) {
+				dirty.delete(l);
+				hot.delete(l);
+				return;
+			}
 			if (!ready.has(l.ch)) return;
 			dirty.delete(l);
 			hot.delete(l);
@@ -300,6 +387,7 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 			show(l);
 		}
 		if (changed) {
+			scheduleFuse();
 			const e: ErodeEvent = { cause: lastCause, changed, progress: api.progress(), legible: api.legible() };
 			for (const fn of listeners) fn(e);
 		}
@@ -325,11 +413,10 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 	const ready = new Set<string>();
 	const family = getComputedStyle(root).fontFamily;
 	const seen = new Set<string>();
-	for (const l of all) {
-		if (seen.has(l.ch)) continue;
-		seen.add(l.ch);
-		const ch = l.ch;
-		const sample = l.frames.map((c) => String.fromCodePoint(c)).join('');
+	function loadFont(ch: string) {
+		if (seen.has(ch)) return;
+		seen.add(ch);
+		const sample = m.chars[ch].map((c) => String.fromCodePoint(c)).join('');
 		const done = () => {
 			ready.add(ch);
 			if (dirty.size || hot.size) kick();
@@ -337,10 +424,101 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 		if (!document.fonts?.load) done();
 		else document.fonts.load(`16px ${family}`, sample).then(done, done);
 	}
+	for (const l of all) loadFont(l.ch);
+
+	// ----- irreversible: fusing finished lines -----
+
+	let tilesReady = false;
+	if (opts.irreversible) {
+		if (!m.tiles?.length || !m.advances) throw new Error('Irreversible erosion needs a manifest with drift tiles: bake the font again.');
+		const sample = m.tiles.map((c) => String.fromCodePoint(c)).join('');
+		const done = () => {
+			tilesReady = true;
+			scheduleFuse();
+		};
+		if (!document.fonts?.load) done();
+		else document.fonts.load(`16px ${family}`, sample).then(done, done);
+	}
+	let fuseTimer: ReturnType<typeof setTimeout> | undefined;
+	function scheduleFuse() {
+		if (!opts.irreversible || fuseTimer) return;
+		fuseTimer = setTimeout(fuse, 400);
+	}
+	const gone = (l: Letter) => l.wear >= l.frames.length - 1 && l.shown === l.frames.length - 1;
+	/** Every line whose letters are all gone becomes one drift of its width. */
+	function fuse() {
+		fuseTimer = undefined;
+		if (!tilesReady || !alive) return;
+		let any = false;
+		const range = document.createRange();
+		for (const run of runs) {
+			if (!run.letters.some(gone)) continue;
+			// The run's nodes, line by line.
+			const lines: Text[][] = [];
+			let top = -Infinity;
+			for (const n of Array.from(run.el.childNodes) as Text[]) {
+				range.selectNodeContents(n);
+				const r = n.data === ZWSP ? null : range.getClientRects()[0];
+				if (r && r.width > 0 && r.top > top + run.em * 0.5) {
+					top = r.top;
+					lines.push([]);
+				}
+				(lines[lines.length - 1] ?? (lines[0] = [])).push(n);
+			}
+			for (const line of lines) {
+				const blank = (n: Text) => n.data === ZWSP || !n.data.trim();
+				let a = 0;
+				let b = line.length;
+				while (a < b && blank(line[a])) a++;
+				while (b > a && blank(line[b - 1])) b--;
+				const part = line.slice(a, b);
+				if (!part.length || (part.length === 1 && fusedNodes.has(part[0]))) continue;
+				const ok = part.every((n) => {
+					if (fusedNodes.has(n) || n.data === ZWSP) return true;
+					const l = byNode.get(n);
+					if (l) return gone(l);
+					// A space or another character that never wears; anything the
+					// font does not have keeps the line from fusing.
+					const r = readChar(n.data, m);
+					return !!r && m.chars[r.ch].length === 1;
+				});
+				if (!ok) continue;
+				const w = widthOf(part.flatMap((n) => Array.from(n.data)), m);
+				if (!Number.isFinite(w)) continue;
+				const t = document.createTextNode(Array.from(tilesFor(w, m)).join(ZWSP));
+				fusedNodes.add(t);
+				part[0].before(t, document.createTextNode(ZWSP));
+				for (const n of part) {
+					const l = byNode.get(n);
+					if (l) {
+						l.fused = true;
+						byNode.delete(n);
+						run.letters.splice(run.letters.indexOf(l), 1);
+					}
+					fusedNodes.delete(n);
+					n.remove();
+				}
+				any = true;
+			}
+		}
+		if (any) {
+			unsaved = true;
+			kick();
+			const e: ErodeEvent = { cause: lastCause, changed: 0, progress: api.progress(), legible: api.legible() };
+			for (const fn of listeners) fn(e);
+		}
+	}
+	/** Width in font units of a letter, or 1 where the manifest has no advances. */
+	const adv = (l: Letter) => m.advances?.[l.ch] ?? 1;
+	function fusedWidth() {
+		let w = 0;
+		for (const n of fusedNodes) if (n.isConnected) w += widthOf(Array.from(n.data), m) || 0;
+		return m.advances ? w : 0;
+	}
 
 	/** Add wear: the one way wear grows, so the store sees every bit of it. */
 	function wear(l: Letter | undefined, frames: number, cause: Cause, now = false) {
-		if (!l || frames <= 0) return;
+		if (!l || l.fused || frames <= 0) return;
 		const room = l.frames.length - 1 - l.wear;
 		if (room <= 0) return;
 		const d = Math.min(room, frames);
@@ -439,8 +617,63 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 	// ----- the store -----
 
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
-	let loaded = !store;
+	let loaded = !store && !keep;
+	let saving = false;
+	let again = false;
+	/** Read, merge, overwrite: whatever another reader wore meanwhile is kept. */
+	async function keepSave() {
+		if (!keep || !loaded) return;
+		if (saving) {
+			again = true;
+			return;
+		}
+		saving = true;
+		try {
+			const mine = api.worn();
+			let prev: string[] | null | undefined = null;
+			try {
+				prev = await keep.load();
+			} catch {
+				prev = null;
+			}
+			// A stored text of another shape is never overwritten with this page's.
+			if (prev && prev.length !== mine.length) return;
+			const merged = prev ? mine.map((w, k) => mergeWorn(prev![k], w, m)) : mine;
+			await keep.save(merged);
+			if (alive) adopt(merged);
+		} catch {
+			unsaved = true;
+		} finally {
+			saving = false;
+			if (again) {
+				again = false;
+				save();
+			}
+		}
+	}
+	/** Show stored worn text where it differs from the page. */
+	function adopt(worn: string[]) {
+		if (worn.length !== runs.length) return;
+		let changed = false;
+		worn.forEach((w, k) => {
+			if (w === serialize(runs[k])) return;
+			fill(runs[k], w);
+			changed = true;
+		});
+		if (!changed) return;
+		reindex();
+		scheduleFuse();
+		const e: ErodeEvent = { cause: 'store', changed: 1, progress: api.progress(), legible: api.legible() };
+		for (const fn of listeners) fn(e);
+	}
 	function save(now = false) {
+		if (keep) {
+			if (!loaded) return;
+			clearTimeout(saveTimer);
+			if (now) void keepSave();
+			else saveTimer = setTimeout(() => void keepSave(), 800);
+			return;
+		}
 		if (!store || !loaded) return;
 		clearTimeout(saveTimer);
 		const go = () => {
@@ -462,18 +695,35 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 	let unsub: (() => void) | undefined;
 	let alive = true;
 
+	// Progress and legibility are shares of the text's width, so a line
+	// fusing (its letters leaving the page) changes neither.
 	const api: Eroded = {
-		letters,
+		get letters() {
+			return all.length;
+		},
+		worn: () => runs.map(serialize),
 		state: () => ({ text: id, wear: all.map((l) => Math.round(l.wear * 100) / 100) }),
 		progress() {
-			let s = 0;
-			for (const l of all) s += Math.min(1, l.wear / Math.max(1, l.frames.length - 1));
-			return letters ? s / letters : 0;
+			const f = fusedWidth();
+			let s = f;
+			let t = f;
+			for (const l of all) {
+				if (l.fused) continue;
+				s += adv(l) * Math.min(1, l.wear / (l.frames.length - 1));
+				t += adv(l);
+			}
+			return t ? s / t : 0;
 		},
 		legible() {
+			const f = fusedWidth();
 			let s = 0;
-			for (const l of all) if (l.wear / Math.max(1, l.frames.length - 1) < 0.5) s++;
-			return letters ? s / letters : 1;
+			let t = f;
+			for (const l of all) {
+				if (l.fused) continue;
+				if (l.wear / (l.frames.length - 1) < 0.5) s += adv(l);
+				t += adv(l);
+			}
+			return t ? s / t : 1;
 		},
 		step(x, y, frames) {
 			const l = hit(x, y);
@@ -520,6 +770,7 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 				schedule(l, 'set');
 			}
 			pending.fill(0);
+			// Kept worn text is never restored: the next save keeps what is stored.
 			if (store?.clear) void store.clear(id);
 		},
 		destroy() {
@@ -535,11 +786,26 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 			unsub?.();
 			cancelAnimationFrame(raf);
 			clearTimeout(saveTimer);
+			clearTimeout(fuseTimer);
 			for (const u of undo) u();
 		}
 	};
 
-	if (store) {
+	if (keep) {
+		Promise.resolve(keep.load())
+			.then((w) => {
+				if (alive && w) adopt(w);
+			})
+			.catch(() => undefined)
+			.finally(() => {
+				if (!alive) return;
+				loaded = true;
+				if (rates.visit) api.age(rates.visit, 'visit');
+				// Seeds an empty store with the page's text.
+				save();
+				scheduleFuse();
+			});
+	} else if (store) {
 		Promise.resolve(store.load(id))
 			.then((w) => {
 				if (alive && w && w.text === id) api.merge(w.wear);

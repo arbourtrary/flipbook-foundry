@@ -9,6 +9,7 @@ import { trace } from '../packages/sandstone/src/trace.ts';
 import { mulberry32 } from '../packages/sandstone/src/rng.ts';
 import { DEFAULT_BAKE, glyphInputs, parseFont, weatherChar, assemble } from '../packages/sandstone/src/bake.ts';
 import { PUA } from '../packages/sandstone/src/font.ts';
+import { isSuccessor, mergeWorn, tilesFor } from '../packages/sandstone/src/ruin.ts';
 
 let failed = 0;
 const check = (ok: boolean, msg: string) => {
@@ -134,6 +135,29 @@ for (const ch of ['N', 'A', 'O', 'g', 'E']) {
 	check(finals.size <= opts.piles * advs.size, `26 letters end on ${finals.size} shared drifts (≤ ${opts.piles} per width × ${advs.size} widths)`);
 	check([...finals].every((cp) => cp >= PUA), 'mounds live in private use');
 	check(built.chunks.reduce((s, c) => s + c.range.reduce((t, r) => t + r[1] - r[0] + 1, 0), 0) === built.glyphs, 'chunks cover every glyph exactly once');
+
+	// 5. Irreversible erosion: drift tiles, and worn text that only goes one way.
+	const m = built.manifest;
+	const tiles = m.tiles ?? [];
+	check(tiles.length > 0 && tiles.every((cp, k) => glyphOf(cp)?.advanceWidth === 2 ** k), `${tiles.length} drift tiles, 2^k units wide`);
+	const word = 'BEAD.';
+	const widthOfWord = [...word].reduce((s, c) => s + (m.advances?.[c] ?? NaN), 0);
+	const t = tilesFor(widthOfWord, m);
+	check([...t].reduce((s, c) => s + 2 ** tiles.indexOf(c.codePointAt(0)!), 0) === widthOfWord, 'a fused line is exactly as wide as its words');
+	const at = (s: string, f: (fr: number[]) => number) => [...s].map((c) => String.fromCodePoint(m.chars[c].length > 1 ? m.chars[c][f(m.chars[c])] : m.chars[c][0])).join('');
+	const half = at(word, (fr) => fr.length >> 1);
+	const last = at(word, (fr) => fr.length - 1);
+	const text = `${word} ${word}`;
+	check(isSuccessor(text, `${half} ${word}`, m), 'wear is a successor');
+	check(!isSuccessor(`${half} ${word}`, text, m), 'restoring a letter is refused');
+	check(!isSuccessor(text, `${word} BEAR.`, m), 'changing a letter is refused');
+	check(!isSuccessor(text, `${word} ${word}!`, m), 'adding a letter is refused');
+	check(isSuccessor(`${last} ${word}`, `${t}\u200b ${word}`, m), 'fusing a finished line is a successor');
+	check(!isSuccessor(`${half} ${word}`, `${t}\u200b ${word}`, m), 'fusing a line with letters left is refused');
+	check(!isSuccessor(`${last} ${word}`, `${tilesFor(widthOfWord + 1, m)}\u200b ${word}`, m), 'a fused line of the wrong width is refused');
+	check(!isSuccessor(`${t}\u200b ${word}`, `${last} ${word}`, m), 'unfusing is refused');
+	check(mergeWorn(`${half} ${word}`, `${word} ${half}`, m) === `${half} ${half}`, 'two readers’ wear merges letter by letter');
+	check(mergeWorn(`${t}\u200b ${word}`, `${last} ${half}`, m) === `${t}\u200b ${half}` || mergeWorn(`${t}\u200b ${word}`, `${last} ${half}`, m) === `${t}\u200b ${word}`, 'a fused line survives a merge');
 }
 
 if (failed) {
