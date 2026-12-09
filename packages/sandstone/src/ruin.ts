@@ -4,8 +4,9 @@
 // letter at some frame (its own codepoint at frame 0, private use after),
 // a character the font does not weather (a space), or part of a fused line:
 // drift tiles followed by a zero-width space. A fused line has lost its
-// letters for good; all it keeps is its width, spelt the one way that width
-// can be spelt.
+// letters for good. What it keeps is its width and a rough likeness of its
+// drifts, lower everywhere and stepped to a few heights, spelt the one way
+// those drifts can be spelt.
 //
 // Kept as the only copy of a text, worn text can only go one way. A store
 // that checks `isSuccessor` before it overwrites cannot be talked into
@@ -33,14 +34,15 @@ function index(m: Manifest): Index {
 	let ix = indices.get(m);
 	if (ix) return ix;
 	const owners = new Map<number, { ch: string; frame: number }[]>();
-	for (const [ch, frames] of Object.entries(m.chars))
-		frames.forEach((cp, frame) => {
+	for (const ch of Object.keys(m.chars))
+		m.chars[ch].forEach((cp, frame) => {
 			const list = owners.get(cp);
 			if (list) list.push({ ch, frame });
 			else owners.set(cp, [{ ch, frame }]);
 		});
 	const tileWidth = new Map<number, number>();
-	(m.tiles ?? []).forEach((cp, k) => tileWidth.set(cp, 2 ** k));
+	m.sand?.tiles.forEach((row) => row.forEach((cp, k) => tileWidth.set(cp, 2 ** k)));
+	m.sand?.wide.forEach((row, l) => row.forEach((cp) => tileWidth.set(cp, 2 ** (m.sand!.tiles[l].length - 1))));
 	ix = { owners, tileWidth };
 	indices.set(m, ix);
 	return ix;
@@ -63,15 +65,98 @@ function done(c: string, m: Manifest): boolean {
 	return !!o && o.some((x) => x.frame === m.chars[x.ch].length - 1);
 }
 
-/** The drift tiles for a line `width` units wide: the largest tile as often as it fits, then the rest in binary. */
-export function tilesFor(width: number, m: Manifest): string {
-	const t = m.tiles;
-	if (!t?.length) throw new Error('This manifest has no drift tiles: bake the font again to erode irreversibly.');
-	const top = t.length - 1;
-	let w = Math.max(0, Math.round(width));
+/**
+ * The drift tiles a line of finished characters fuses into. The line's
+ * sand is measured column by column; each column drops to the highest
+ * level at or below the lowest sand around it; each stretch at one level
+ * is spelt widest tile first, then in binary. So the fused line is never
+ * higher than the drifts it replaces, keeps their rough lie (and the gaps
+ * between words), and one line can be spelt only one way.
+ */
+export function tilesFor(chars: string[] | string, m: Manifest): string {
+	const sd = m.sand;
+	if (!sd) throw new Error('This manifest has no drift tiles: bake the font again to erode irreversibly.');
+	const cs = Array.from(chars).filter((c) => c !== ZWSP);
+	const W = widthOf(cs, m);
+	if (!Number.isFinite(W)) throw new Error('A character with no known width cannot fuse.');
+	const s = sd.s;
+	const n = Math.max(1, Math.ceil(W / s));
+	const H = new Array<number>(n).fill(0);
+	let x = 0;
+	for (const c of cs) {
+		const mound = sd.mounds[String(c.codePointAt(0))];
+		if (mound) {
+			const [colMin, hs] = mound;
+			for (let i = 0; i < hs.length; i++) {
+				const cell = Math.floor((x + (colMin + i + 0.5) * s) / s);
+				if (cell >= 0 && cell < n) H[cell] = Math.max(H[cell], parseInt(hs[i], 36));
+			}
+		}
+		x += widthOf([c], m);
+	}
+	const lv = sd.levels;
+	const q = H.map((_, c) => {
+		const h = Math.min(H[c], H[c - 1] ?? H[c], H[c + 1] ?? H[c]);
+		let l = 0;
+		while (l + 1 < lv.length && lv[l + 1] <= h) l++;
+		return l;
+	});
+	// The wind takes short bumps down to their neighbours: lower only, and
+	// the line lies in long, quiet stretches.
+	for (let changed = true; changed; ) {
+		changed = false;
+		for (let c = 0; c < n; ) {
+			let e = c;
+			while (e < n && q[e] === q[c]) e++;
+			const left = c > 0 ? q[c - 1] : -1;
+			const right = e < n ? q[e] : -1;
+			const lower = Math.max(left, right);
+			if (e - c < MIN_STRETCH && lower >= 0 && lower < q[c]) {
+				for (let k = c; k < e; k++) q[k] = lower;
+				changed = true;
+			}
+			c = e;
+		}
+	}
 	let out = '';
-	for (; w >= 2 ** top; w -= 2 ** top) out += String.fromCodePoint(t[top]);
-	for (let k = top - 1; k >= 0; k--) if (w & (2 ** k)) out += String.fromCodePoint(t[k]);
+	// Which variant goes where follows from the line alone: one spelling.
+	let hash = Math.imul(W ^ 0x9e3779b9, 2654435761) >>> 0;
+	for (let c = 0; c < n; ) {
+		let e = c;
+		while (e < n && q[e] === q[c]) e++;
+		let w = Math.min(W, e * s) - c * s;
+		const t = sd.tiles[q[c]];
+		const wide = sd.wide[q[c]];
+		const top = t.length - 1;
+		for (; w >= 2 ** top; w -= 2 ** top) {
+			hash = Math.imul(hash ^ (hash >>> 15), 2246822507) >>> 0;
+			hash = (hash ^ (hash >>> 13)) >>> 0;
+			out += String.fromCodePoint(wide[hash % wide.length]);
+		}
+		for (let k = top - 1; k >= 0; k--) if (w & (2 ** k)) out += String.fromCodePoint(t[k]);
+		c = e;
+	}
+	return out;
+}
+
+/** Cells of sand shorter than this, standing above both neighbours, are worn down to them. */
+const MIN_STRETCH = 4;
+
+/**
+ * Fused tiles as laid out: with a break opportunity after each bare
+ * stretch (a word gap), so a fused line can still wrap where its words
+ * did, and nowhere in the sand.
+ */
+export function breakable(tiles: string, m: Manifest): string {
+	const bare = new Set(m.sand?.tiles[0] ?? []);
+	for (const cp of m.sand?.wide[0] ?? []) bare.add(cp);
+	const cs = Array.from(tiles).filter((c) => c !== ZWSP);
+	let out = '';
+	cs.forEach((c, k) => {
+		out += c;
+		const next = cs[k + 1];
+		if (next && bare.has(c.codePointAt(0)!) && !bare.has(next.codePointAt(0)!)) out += ZWSP;
+	});
 	return out;
 }
 
@@ -96,7 +181,7 @@ export function widthOf(chars: string[], m: Manifest): number {
 /**
  * Whether `next` is `prev` worn further and nothing else: every letter the
  * same letter at the same frame or a later one, other characters unchanged,
- * and every newly fused line covering finished letters of exactly its width.
+ * and every newly fused line spelt from the finished letters under it.
  * A shared store checks this before it overwrites, so no writer can restore
  * a letter, add one, or swap one for another.
  */
@@ -120,7 +205,6 @@ export function isSuccessor(prev: string, next: string, m: Manifest): boolean {
 			// Fused lines end with a zero-width space, and are spelt only one way.
 			if (n[j] !== ZWSP) return false;
 			const w = widthOf(Array.from(run), m);
-			if (tilesFor(w, m) !== run) return false;
 			skip();
 			// The same fused line, or finished characters fused just now.
 			const before = p.slice(i, i + Array.from(run).length).join('');
@@ -128,18 +212,21 @@ export function isSuccessor(prev: string, next: string, m: Manifest): boolean {
 				i += Array.from(run).length;
 				continue;
 			}
+			// Finished characters of exactly its width, spelt as they must be.
 			let sum = 0;
+			const under: string[] = [];
 			while (sum < w && i < p.length) {
 				const c = p[i];
 				if (c !== ZWSP) {
-					if (!tileWidth(c, m) && !done(c, m)) return false;
+					if (tileWidth(c, m) || !done(c, m)) return false;
 					const cw = widthOf([c], m);
 					if (Number.isNaN(cw)) return false;
 					sum += cw;
+					under.push(c);
 				}
 				i++;
 			}
-			if (sum !== w) return false;
+			if (sum !== w || tilesFor(under, m) !== run) return false;
 			continue;
 		}
 		skip();

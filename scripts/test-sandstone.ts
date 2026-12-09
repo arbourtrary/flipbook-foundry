@@ -7,7 +7,7 @@ import { gridFor } from '../packages/sandstone/src/simulate.ts';
 import { coverage, flatten, type Grid } from '../packages/sandstone/src/raster.ts';
 import { trace } from '../packages/sandstone/src/trace.ts';
 import { mulberry32 } from '../packages/sandstone/src/rng.ts';
-import { DEFAULT_BAKE, glyphInputs, parseFont, weatherChar, assemble } from '../packages/sandstone/src/bake.ts';
+import { DEFAULT_BAKE, glyphInputs, parseFont, weatherChar, assemble, planEndings } from '../packages/sandstone/src/bake.ts';
 import { PUA } from '../packages/sandstone/src/font.ts';
 import { isSuccessor, mergeWorn, tilesFor } from '../packages/sandstone/src/ruin.ts';
 
@@ -138,15 +138,60 @@ for (const ch of ['N', 'A', 'O', 'g', 'E']) {
 
 	// 5. Irreversible erosion: drift tiles, and worn text that only goes one way.
 	const m = built.manifest;
-	const tiles = m.tiles ?? [];
-	check(tiles.length > 0 && tiles.every((cp, k) => glyphOf(cp)?.advanceWidth === 2 ** k), `${tiles.length} drift tiles, 2^k units wide`);
+	const sd = m.sand!;
+	const top = sd.tiles[0].length - 1;
+	check(
+		!!sd && sd.tiles.every((row) => row.length === top + 1 && row.every((cp, k) => glyphOf(cp)?.advanceWidth === 2 ** k)) && sd.wide.every((row) => row.every((cp) => glyphOf(cp)?.advanceWidth === 2 ** top)),
+		`drift tiles at ${sd.levels.length} heights, 2^0…2^${top} units wide, with ${sd.wide[1].length} variants of the widest`
+	);
+	const levelOf = new Map<number, number>();
+	sd.tiles.forEach((row, l) => row.forEach((cp) => levelOf.set(cp, l)));
+	sd.wide.forEach((row, l) => row.forEach((cp) => levelOf.set(cp, l)));
 	const word = 'BEAD.';
 	const widthOfWord = [...word].reduce((s, c) => s + (m.advances?.[c] ?? NaN), 0);
-	const t = tilesFor(widthOfWord, m);
-	check([...t].reduce((s, c) => s + 2 ** tiles.indexOf(c.codePointAt(0)!), 0) === widthOfWord, 'a fused line is exactly as wide as its words');
+	const last = [...word].map((c) => String.fromCodePoint(m.chars[c][m.chars[c].length - 1])).join('');
+	const t = tilesFor(last, m);
+	check([...t].reduce((s, c) => s + (glyphOf(c.codePointAt(0)!)?.advanceWidth ?? NaN), 0) === widthOfWord, 'a fused line is exactly as wide as its words');
+	{
+		// No column of a fused line is higher than the sand the drifts left
+		// there, measured from the simulation itself.
+		const ends = planEndings(font, inputs, runs, opts);
+		const s = sd.s;
+		const line = `${word} ${word} ${word}`;
+		const W = [...line].reduce((a, c) => a + (m.advances?.[c] ?? 0), 0);
+		const H = new Array(Math.ceil(W / s)).fill(0);
+		let x = 0;
+		for (const c of line) {
+			const e = ends[inputs.findIndex((g) => g.ch === c)];
+			if (e) {
+				const g = e.final.grid;
+				for (let col = 0; col < g.cols; col++) {
+					let h = 0;
+					for (let r = -g.rowMin; r < g.rows; r++) if (e.final.kind[r * g.cols + col]) h++;
+					const cell = Math.floor((x + (g.colMin + col + 0.5) * s) / s);
+					if (cell >= 0 && cell < H.length) H[cell] = Math.max(H[cell], h);
+				}
+			}
+			x += m.advances?.[c] ?? 0;
+		}
+		const fused = tilesFor([...line].map((c) => String.fromCodePoint(m.chars[c][m.chars[c].length - 1])), m);
+		let higher = 0;
+		let fx = 0;
+		let gap = false;
+		for (const c of fused) {
+			const cp = c.codePointAt(0)!;
+			const w = glyphOf(cp)?.advanceWidth ?? 0;
+			const lv = sd.levels[levelOf.get(cp)!];
+			if (lv === 0 && w >= s) gap = true;
+			for (let cell = Math.floor(fx / s); cell < Math.ceil((fx + w) / s); cell++) if (lv > H[cell]) higher++;
+			fx += w;
+		}
+		check(higher === 0, 'no column of a fused line is higher than the drifts it replaces');
+		check(gap, 'the gaps between words stay bare');
+		check(new Set([...fused].map((c) => levelOf.get(c.codePointAt(0)!))).size >= 3, 'a fused line keeps the rough lie of its drifts');
+	}
 	const at = (s: string, f: (fr: number[]) => number) => [...s].map((c) => String.fromCodePoint(m.chars[c].length > 1 ? m.chars[c][f(m.chars[c])] : m.chars[c][0])).join('');
 	const half = at(word, (fr) => fr.length >> 1);
-	const last = at(word, (fr) => fr.length - 1);
 	const text = `${word} ${word}`;
 	check(isSuccessor(text, `${half} ${word}`, m), 'wear is a successor');
 	check(!isSuccessor(`${half} ${word}`, text, m), 'restoring a letter is refused');
@@ -154,7 +199,14 @@ for (const ch of ['N', 'A', 'O', 'g', 'E']) {
 	check(!isSuccessor(text, `${word} ${word}!`, m), 'adding a letter is refused');
 	check(isSuccessor(`${last} ${word}`, `${t}\u200b ${word}`, m), 'fusing a finished line is a successor');
 	check(!isSuccessor(`${half} ${word}`, `${t}\u200b ${word}`, m), 'fusing a line with letters left is refused');
-	check(!isSuccessor(`${last} ${word}`, `${tilesFor(widthOfWord + 1, m)}\u200b ${word}`, m), 'a fused line of the wrong width is refused');
+	const higher = [...t].map((c) => {
+		const cp = c.codePointAt(0)!;
+		const l = levelOf.get(cp)!;
+		const k = sd.tiles[l].indexOf(cp);
+		return k >= 0 && l + 1 < sd.levels.length ? String.fromCodePoint(sd.tiles[l + 1][k]) : c;
+	}).join('');
+	check(higher !== t && !isSuccessor(`${last} ${word}`, `${higher}\u200b ${word}`, m), 'a fused line with more sand than its drifts is refused');
+	check(!isSuccessor(`${last} ${word}`, `${tilesFor(`${last}${[...last][0]}`, m)}\u200b ${word}`, m), 'a fused line of the wrong width is refused');
 	check(!isSuccessor(`${t}\u200b ${word}`, `${last} ${word}`, m), 'unfusing is refused');
 	check(mergeWorn(`${half} ${word}`, `${word} ${half}`, m) === `${half} ${half}`, 'two readers’ wear merges letter by letter');
 	check(mergeWorn(`${t}\u200b ${word}`, `${last} ${half}`, m) === `${t}\u200b ${half}` || mergeWorn(`${t}\u200b ${word}`, `${last} ${half}`, m) === `${t}\u200b ${word}`, 'a fused line survives a merge');

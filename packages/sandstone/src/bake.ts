@@ -2,10 +2,10 @@
 // run per character in workers and the assembly runs once at the end.
 
 import opentype from 'opentype.js';
-import { simulateGlyph, DEFAULT_SIM, type SimOptions, type GlyphRun } from './simulate';
-import { endings, type Ending } from './piles';
-import { buildFonts, type Built, type CharFrames } from './font';
-import { STONE } from './world';
+import { simulateGlyph, gridFor, DEFAULT_SIM, type SimOptions, type GlyphRun } from './simulate';
+import { endings, heights, type Ending } from './piles';
+import { buildFonts, type Built, type CharFrames, type TileShape } from './font';
+import { SAND, STONE } from './world';
 import { shaper, outline } from './render';
 import type { Contour } from './trace';
 import { hashSeed } from './rng';
@@ -102,7 +102,10 @@ export interface EndOutlines {
 export function renderEnding(input: GlyphInput, run: Pick<GlyphRun, 'grid' | 'frames'>, end: Ending, smooth: number): EndOutlines {
 	const sh = shaperFor(input, run as GlyphRun, smooth);
 	const mound = shaper(end.final.grid, smooth, null, null);
-	return { kinds: end.kinds.map((kind) => outline(sh, kind)), mound: outline(mound, end.final.kind) };
+	return {
+		kinds: end.kinds.map((kind) => outline(sh, kind)),
+		mound: outline(mound, end.final.kind)
+	};
 }
 
 /**
@@ -131,9 +134,13 @@ export function assemble(
 				...(run.outlines ?? run.frames.slice(1).map((kind) => outline(sh!, kind))).map((contours) => ({ contours, advance: x.advance })),
 				...drawn.kinds.map((contours) => ({ contours, advance: x.advance })),
 				{ contours: drawn.mound, advance: end.final.advance }
-			]
+			],
+			sand: { colMin: end.final.grid.colMin, s: end.final.grid.s, h: heights(end.final.kind.map((k) => (k ? 1 : 0)), end.final.grid) }
 		};
 	});
+	// What fused lines are spelt from: strips of sand at a few heights.
+	const tiles = driftTiles(font.unitsPerEm, opts.grain, opts.smooth);
+	const grainWidth = Math.max(1, Math.round(font.unitsPerEm / opts.grain));
 	const os2 = (font.tables as Record<string, Record<string, number>>).os2;
 	const hhea = (font.tables as Record<string, Record<string, number>>).hhea;
 	const names = font.names as unknown as Record<string, Record<string, string>>;
@@ -146,6 +153,87 @@ export function assemble(
 			copyright: names.copyright?.en,
 			license: names.license?.en
 		},
-		chars
+		chars,
+		tiles,
+		SAND_LEVELS,
+		grainWidth
 	);
+}
+
+/**
+ * Heights in grains a fused line's sand keeps: each stretch of it drops to
+ * the highest of these at or below the lowest sand around it, so fusing
+ * only ever takes sand away, and a drift's exact shape is lost with its
+ * letters.
+ */
+export const SAND_LEVELS = [0, 1, 2, 3, 4, 5, 6, 8, 10, 13, 17, 22, 28, 35];
+/** Variants of each level's widest strip. */
+const WIDE_VARIANTS = 3;
+
+/**
+ * The drift tiles: at each level, strips 2^k units wide for k up to about
+ * half an em (small enough that browsers keep each as a bitmap), and
+ * variants of the widest. Level 0 is bare ground, for word gaps.
+ */
+export function driftTiles(upm: number, grain: number, smooth: number): TileShape[] {
+	let top = 0;
+	while (2 ** (top + 1) <= upm * 0.6) top++;
+	const out: TileShape[] = [];
+	SAND_LEVELS.forEach((h, level) => {
+		for (let k = 0; k <= top; k++) out.push(strip(2 ** k, h, level, 0, upm, grain, smooth));
+		for (let v = 1; v < WIDE_VARIANTS; v++) out.push(strip(2 ** top, h, level, v, upm, grain, smooth));
+	});
+	return out;
+}
+
+function strip(width: number, h: number, level: number, variant: number, upm: number, grain: number, smooth: number): TileShape {
+	if (!h) return { width, level, variant, contours: [] };
+	const s = Math.max(1, Math.round(upm / grain));
+	const g = gridFor(width, 0, (h + 6) * s, upm, grain);
+	const { cols, rows } = g;
+	const r0 = -g.rowMin;
+	const kind = new Uint8Array(cols * rows);
+	for (let c = 0; c < cols; c++) {
+		// Wind-pocked: a grain or two lower here and there, never higher.
+		const u = mix(hashSeed('pock', level, width, variant, c)) / 4294967296;
+		const hc = Math.max(1, h - (u < 0.12 ? 2 : u < 0.4 ? 1 : 0));
+		for (let r = r0; r < r0 + hc && r < rows; r++) kind[r * cols + c] = SAND;
+	}
+	// A little thinner than the sand it replaces: its grains fall in other
+	// places than the drifts' did, so it keeps fewer of them.
+	const contours = outline(shaper(g, smooth, null, null), kind)
+		.filter((_, k) => mix(hashSeed('thin', level, width, variant, k)) / 4294967296 >= THIN)
+		.map((c) => clipX(c, 0, width))
+		.filter((c) => c.length >= 6);
+	return { width, level, variant, contours };
+}
+
+/** A well-spread 32-bit hash of a 32-bit one. */
+function mix(x: number): number {
+	x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+	x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+	return (x ^ (x >>> 16)) >>> 0;
+}
+
+/** Share of grains a fused line drops from the floor it replaces. */
+const THIN = 0;
+
+/** A contour cut to lo ≤ x ≤ hi (Sutherland–Hodgman, both sides). */
+function clipX(c: Contour, lo: number, hi: number): Contour {
+	const side = (pts: number[], keep: (x: number) => boolean, at: number) => {
+		const out: number[] = [];
+		const n = pts.length / 2;
+		for (let i = 0; i < n; i++) {
+			const ax = pts[i * 2];
+			const ay = pts[i * 2 + 1];
+			const bx = pts[((i + 1) % n) * 2];
+			const by = pts[((i + 1) % n) * 2 + 1];
+			const ia = keep(ax);
+			const ib = keep(bx);
+			if (ia) out.push(ax, ay);
+			if (ia !== ib) out.push(at, Math.round(ay + ((by - ay) * (at - ax)) / (bx - ax)));
+		}
+		return out;
+	};
+	return side(side(c, (x) => x >= lo, lo), (x) => x <= hi, hi);
 }

@@ -115,11 +115,16 @@ right dictionary word nearly every time.
 Two options make it final.
 
 `irreversible: true` fuses each line, once every letter on it is gone, into
-one low drift of exactly the same width, spelt from the font's drift tiles
-(2^k units wide, largest first, so a width is spelt only one way). The
-letters leave the page; all that is left of a line is how long it was.
-Lines do not move: the drift is as wide as the words were, and still ends
-in a break.
+one drift spelt from the font's drift tiles: strips of sand at a few
+heights, 2^k units wide. Column by column the line's sand drops to the
+highest step at or below the lowest sand around it, and short bumps wear
+down to their neighbours, so fusing only ever takes sand away (about a
+fifth of it) and never puts any where there was less. The letters leave
+the page. What is left keeps the rough lie of the drifts and the gaps
+between words, so word lengths stay readable and the drifts' coarse shape
+still hints at the letters' widths; the letters themselves, and which drift
+was which, are gone. Lines do not move: the drift is exactly as wide as the
+words were, and breaks only where they did.
 
 `keep` makes the worn text itself the only copy. It is loaded first,
 replaces what the page shipped, and is overwritten as the text wears: read,
@@ -145,7 +150,7 @@ if (!isSuccessorAll(stored, incoming, manifest)) return new Response(null, { sta
 
 `isSuccessor` accepts a write only if every letter is the same letter at
 the same frame or a later one, nothing else changed, and every newly fused
-line covers finished letters of exactly its width. Nobody with the write
+line is exactly the drift its finished letters fuse into. Nobody with the write
 URL can restore a letter, change one or add one; at most they can wear the
 text further, which anyone can do by reading it.
 

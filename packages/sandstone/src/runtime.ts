@@ -26,7 +26,7 @@
 
 import type { Manifest } from './font';
 import { localStore, type WearStore, type Wear } from './store';
-import { ZWSP, readChar, tileWidth, tilesFor, widthOf, mergeWorn, type TextStore } from './ruin';
+import { ZWSP, readChar, tileWidth, tilesFor, widthOf, mergeWorn, breakable, type TextStore } from './ruin';
 
 export type { Wear, WearStore } from './store';
 
@@ -232,6 +232,8 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 	const hot = new Set<Letter>();
 	// Fused lines: drift tiles, one text node each.
 	const fusedNodes = new Set<Text>();
+	// Lines fading from their last sand into their drift: the box, and how to finish.
+	const fades = new Map<Node, { tiles: string; finish: () => void }>();
 
 	/** Set a run's text, original or worn: worn letters come back as letters at their frame. */
 	function fill(run: Run, text: string) {
@@ -240,7 +242,10 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 			dirty.delete(l);
 			hot.delete(l);
 		}
-		for (const n of run.el.childNodes) fusedNodes.delete(n as Text);
+		for (const n of [...run.el.childNodes]) {
+			fades.get(n)?.finish();
+			fusedNodes.delete(n as Text);
+		}
 		run.letters = [];
 		run.el.textContent = '';
 		const chars = Array.from(text);
@@ -262,7 +267,7 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 			if (it.fused) {
 				// Tiles may break between them on a narrower page; a fused line
 				// is always followed by a break, as its line was.
-				const t = document.createTextNode(Array.from(it.fused).join(ZWSP));
+				const t = document.createTextNode(breakable(it.fused, m));
 				fusedNodes.add(t);
 				run.el.append(t, document.createTextNode(ZWSP));
 				return;
@@ -274,7 +279,8 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 			const frames = r && m.chars[r.ch];
 			// Characters with one frame (a space) never wear: not letters.
 			if (!r || !frames || frames.length < 2) return;
-			const l: Letter = { node: t, frames, wear: r.frame, shown: r.frame, ch: r.ch, em: run.em, g: 0, run };
+			const f = Math.min(r.frame, frames.length - 1);
+			const l: Letter = { node: t, frames, wear: f, shown: f, ch: r.ch, em: run.em, g: 0, run };
 			run.letters.push(l);
 			byNode.set(t, l);
 		});
@@ -284,7 +290,9 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 		let out = '';
 		for (const n of run.el.childNodes) {
 			const t = n as Text;
-			if (fusedNodes.has(t)) out += t.data.split(ZWSP).join('') + ZWSP;
+			const fading = fades.get(n);
+			if (fading) out += fading.tiles + ZWSP;
+			else if (fusedNodes.has(t)) out += t.data.split(ZWSP).join('') + ZWSP;
 			else if (t.data !== ZWSP) out += t.data;
 		}
 		return out;
@@ -430,8 +438,8 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 
 	let tilesReady = false;
 	if (opts.irreversible) {
-		if (!m.tiles?.length || !m.advances) throw new Error('Irreversible erosion needs a manifest with drift tiles: bake the font again.');
-		const sample = m.tiles.map((c) => String.fromCodePoint(c)).join('');
+		if (!m.sand || !m.advances) throw new Error('Irreversible erosion needs a manifest with drift tiles: bake the font again.');
+		const sample = [...m.sand.tiles.flat(), ...m.sand.wide.flat()].map((c) => String.fromCodePoint(c)).join('');
 		const done = () => {
 			tilesReady = true;
 			scheduleFuse();
@@ -449,7 +457,8 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 	function fuse() {
 		fuseTimer = undefined;
 		if (!tilesReady || !alive) return;
-		let any = false;
+		// Read everything first, then write: one layout for the whole pass.
+		const plans: { run: Run; part: Text[]; tiles: string }[] = [];
 		const range = document.createRange();
 		for (const run of runs) {
 			if (!run.letters.some(gone)) continue;
@@ -457,8 +466,10 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 			const lines: Text[][] = [];
 			let top = -Infinity;
 			for (const n of Array.from(run.el.childNodes) as Text[]) {
-				range.selectNodeContents(n);
-				const r = n.data === ZWSP ? null : range.getClientRects()[0];
+				// A line already fading into its drift is one box on its line.
+				const fading = fades.has(n);
+				if (!fading) range.selectNodeContents(n);
+				const r = fading ? (n as unknown as Element).getClientRects()[0] : n.data === ZWSP ? null : range.getClientRects()[0];
 				if (r && r.width > 0 && r.top > top + run.em * 0.5) {
 					top = r.top;
 					lines.push([]);
@@ -466,6 +477,7 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 				(lines[lines.length - 1] ?? (lines[0] = [])).push(n);
 			}
 			for (const line of lines) {
+				if (line.some((n) => fades.has(n))) continue;
 				const blank = (n: Text) => n.data === ZWSP || !n.data.trim();
 				let a = 0;
 				let b = line.length;
@@ -483,24 +495,38 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 					return !!r && m.chars[r.ch].length === 1;
 				});
 				if (!ok) continue;
-				const w = widthOf(part.flatMap((n) => Array.from(n.data)), m);
-				if (!Number.isFinite(w)) continue;
-				const t = document.createTextNode(Array.from(tilesFor(w, m)).join(ZWSP));
-				fusedNodes.add(t);
-				part[0].before(t, document.createTextNode(ZWSP));
-				for (const n of part) {
-					const l = byNode.get(n);
-					if (l) {
-						l.fused = true;
-						byNode.delete(n);
-						run.letters.splice(run.letters.indexOf(l), 1);
-					}
-					fusedNodes.delete(n);
-					n.remove();
-				}
-				any = true;
+				const chars = part.flatMap((n) => Array.from(n.data));
+				if (!Number.isFinite(widthOf(chars, m))) continue;
+				plans.push({ run, part, tiles: tilesFor(chars, m) });
 			}
 		}
+		for (const { run, part } of plans)
+			for (const n of part) {
+				const l = byNode.get(n);
+				if (!l) continue;
+				l.fused = true;
+				byNode.delete(n);
+				dirty.delete(l);
+				hot.delete(l);
+				run.letters.splice(run.letters.indexOf(l), 1);
+			}
+		const fresh = plans.map((p) => crossfade(p.part, p.tiles));
+		// One read for every drift's baseline, then the writes.
+		const shifts = fresh.map(({ first, t }) => {
+			range.selectNodeContents(first);
+			const a = range.getClientRects()[0];
+			range.selectNodeContents(t);
+			const b = range.getClientRects()[0];
+			return a && b ? a.top - b.top : 0;
+		});
+		fresh.forEach(({ el }, k) => (el.style.top = `${shifts[k]}px`));
+		if (fresh.length)
+			requestAnimationFrame(() =>
+				requestAnimationFrame(() => {
+					for (const f of fresh) f.start();
+				})
+			);
+		const any = plans.length > 0;
 		if (any) {
 			unsaved = true;
 			kick();
@@ -508,11 +534,55 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 			for (const fn of listeners) fn(e);
 		}
 	}
+	/**
+	 * A line becomes its drift: the drift is laid exactly over the line's
+	 * last sand and the two cross-fade, opacity only, so the compositor runs
+	 * it and nothing moves. Then the drift takes the line's place: the same
+	 * width, so the swap is invisible.
+	 */
+	const FADE = 700;
+	function crossfade(part: Text[], tiles: string) {
+		const box = document.createElement('span');
+		box.style.position = 'relative';
+		const old = document.createElement('span');
+		const fresh = document.createElement('span');
+		const t = document.createTextNode(breakable(tiles, m));
+		const ease = `opacity ${FADE}ms cubic-bezier(0.4, 0, 0.2, 1)`;
+		old.style.cssText = `transition:${ease};will-change:opacity`;
+		fresh.style.cssText = `position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;opacity:0;transition:${ease};will-change:opacity`;
+		part[0].before(box);
+		old.append(...part);
+		fresh.append(t);
+		box.append(old, fresh);
+		let done = false;
+		const finish = () => {
+			if (done) return;
+			done = true;
+			fades.delete(box);
+			fusedNodes.add(t);
+			box.replaceWith(t, document.createTextNode(ZWSP));
+			if (!alive) return;
+			unsaved = true;
+			kick();
+			scheduleFuse();
+		};
+		fades.set(box, { tiles, finish });
+		fresh.addEventListener('transitionend', finish, { once: true });
+		// Started by the caller once drawn, so both opacities move from what is on screen.
+		const start = () => {
+			old.style.opacity = '0';
+			fresh.style.opacity = '1';
+			setTimeout(finish, FADE + 200);
+		};
+		return { el: fresh, first: part[0], t, start };
+	}
+
 	/** Width in font units of a letter, or 1 where the manifest has no advances. */
 	const adv = (l: Letter) => m.advances?.[l.ch] ?? 1;
 	function fusedWidth() {
 		let w = 0;
 		for (const n of fusedNodes) if (n.isConnected) w += widthOf(Array.from(n.data), m) || 0;
+		for (const f of fades.values()) w += widthOf(Array.from(f.tiles), m) || 0;
 		return m.advances ? w : 0;
 	}
 
@@ -787,6 +857,7 @@ export function erode(root: HTMLElement, opts: ErodeOptions): Eroded {
 			cancelAnimationFrame(raf);
 			clearTimeout(saveTimer);
 			clearTimeout(fuseTimer);
+			for (const f of [...fades.values()]) f.finish();
 			for (const u of undo) u();
 		}
 	};

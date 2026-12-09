@@ -24,6 +24,8 @@ export interface Frame {
 export interface CharFrames {
 	ch: string;
 	frames: Frame[];
+	/** How high the sand of the last frame stands, column by column (for irreversible erosion). */
+	sand?: { colMin: number; s: number; h: number[] };
 }
 
 export interface FontMeta {
@@ -46,42 +48,30 @@ export interface Manifest {
 	upm?: number;
 	/** Every character's advance in font units (the same in all its frames). */
 	advances?: Record<string, number>;
-	/**
-	 * Drift tiles for irreversible erosion: tiles[k] is a strip of sand
-	 * 2^k units wide. A fused line is spelt from them (see ruin.ts), so all
-	 * it keeps of its words is how wide they were.
-	 */
-	tiles?: number[];
+	/** What irreversible erosion fuses finished lines from (see ruin.ts). */
+	sand?: SandTiles;
 }
 
-/** Widths of the drift tiles, 2^0 … 2^TILE_MAX units (glyph coordinates are 16-bit). */
-export const TILE_MAX = 14;
+export interface SandTiles {
+	/** Width in font units of one column of sand. */
+	s: number;
+	/** Heights in grains a fused line keeps; levels[0] is 0, bare ground. */
+	levels: number[];
+	/** tiles[l][k]: a strip of sand at levels[l], 2^k units wide. */
+	tiles: number[][];
+	/** wide[l]: variants of the widest strip at levels[l], taken in turn so a line never repeats in step. */
+	wide: number[][];
+	/** How high each final mound's sand stands, by codepoint: first column, then heights in base 36. */
+	mounds: Record<string, [number, string]>;
+}
 
-/**
- * A drift tile: a low strip of sand on the baseline, 2^k units wide. Wide
- * tiles swell gently, in whole swells, so they meet their neighbours at the
- * same height whatever order they come in.
- */
-function tile(k: number, upm: number): Contour[] {
-	const w = 2 ** k;
-	const h = Math.max(1, Math.round(upm * 0.034));
-	if (w < upm * 0.25) return [[0, 0, w, 0, w, h, 0, h]];
-	const swells = Math.max(1, Math.round(w / (upm * 0.9)));
-	// Each swell its own height, the same in every font: nothing to read.
-	const height = (i: number) => {
-		let x = Math.imul((k * 131 + i + 1) ^ 0x5bd1e995, 2654435761) >>> 0;
-		x = (x ^ (x >>> 15)) >>> 0;
-		return upm * (0.012 + 0.03 * ((x % 1000) / 1000));
-	};
-	const steps = Math.max(8, Math.round(w / (upm / 40)));
-	const c: number[] = [0, 0, w, 0];
-	for (let i = steps; i >= 0; i--) {
-		const x = (i / steps) * w;
-		const u = (x / w) * swells;
-		const s = Math.min(swells - 1, Math.floor(u));
-		c.push(Math.round(x), Math.round(h + height(s) * Math.sin(Math.PI * (u - s)) ** 2));
-	}
-	return [c];
+/** A drift tile's outline: a strip of sand `width` units wide at a level (see bake.ts). */
+export interface TileShape {
+	width: number;
+	level: number;
+	/** 0 for the one tile of each width and level; 1… for further variants of the widest. */
+	variant: number;
+	contours: Contour[];
 }
 
 export interface Built {
@@ -109,7 +99,11 @@ function makeFont(meta: FontMeta, glyphs: SfntGlyph[], style = 'Regular') {
 const hex = (n: number) => n.toString(16).toUpperCase();
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'sandstone';
 
-export function buildFonts(meta: FontMeta, chars: CharFrames[]): Built {
+/**
+ * @param tiles drift tiles 2^0 … 2^top units wide, then further variants
+ *              of the widest
+ */
+export function buildFonts(meta: FontMeta, chars: CharFrames[], tiles: TileShape[] = [], levels: number[] = [], grainWidth = 0): Built {
 	const shapes = new Map<string, Shape>();
 	const frameKeys: Record<string, string[]> = {};
 	for (const cf of chars) {
@@ -139,11 +133,21 @@ export function buildFonts(meta: FontMeta, chars: CharFrames[]): Built {
 	const sharedStart = next;
 	for (const s of shapes.values()) if (!s.cp) s.cp = next++;
 	// The drift tiles come last in the shared range, so they load with the mounds.
-	const tiles: number[] = [];
-	for (let k = 0; k <= TILE_MAX; k++) {
-		const key = `tile:${k}`;
-		shapes.set(key, { key, advance: 2 ** k, contours: tile(k, meta.upm), users: new Set(), cp: next });
-		tiles.push(next++);
+	const grid: number[][] = levels.map(() => []);
+	const wide: number[][] = levels.map(() => []);
+	for (const t of tiles) {
+		const key = `tile:${t.level}:${t.width}:${t.variant}`;
+		shapes.set(key, { key, advance: t.width, contours: t.contours, users: new Set(), cp: next });
+		if (t.variant) wide[t.level].push(next);
+		else grid[t.level][Math.log2(t.width)] = next;
+		next++;
+	}
+	for (let l = 0; l < levels.length; l++) if (grid[l].length) wide[l].unshift(grid[l][grid[l].length - 1]);
+	const mounds: SandTiles['mounds'] = {};
+	for (const cf of chars) {
+		if (!cf.sand) continue;
+		const cp = shapes.get(frameKeys[cf.ch][frameKeys[cf.ch].length - 1])!.cp;
+		mounds[cp] ??= [cf.sand.colMin, cf.sand.h.map((h) => Math.min(35, h).toString(36)).join('')];
 	}
 	const shared: [number, number] = [sharedStart, next - 1];
 
@@ -153,7 +157,7 @@ export function buildFonts(meta: FontMeta, chars: CharFrames[]): Built {
 		shared,
 		upm: meta.upm,
 		advances: Object.fromEntries(chars.map((cf) => [cf.ch, Math.round(cf.frames[0].advance)])),
-		tiles
+		...(tiles.length ? { sand: { s: grainWidth, levels, tiles: grid, wide, mounds } } : {})
 	};
 	const glyphOf = (s: Shape): SfntGlyph => ({ cp: s.cp, advance: s.advance, contours: s.contours, cmds: s.cmds });
 	const all = [...shapes.values()].sort((a, b) => a.cp - b.cp);
