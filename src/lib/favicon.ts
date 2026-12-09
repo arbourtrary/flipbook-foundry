@@ -47,8 +47,11 @@ export function animateFavicon(link: HTMLLinkElement): () => void {
 
 	const scheme = matchMedia('(prefers-color-scheme: dark)');
 	let current = '';
-	const draw = (ch = current) => {
-		current = ch;
+	// Each frame is drawn and encoded once, ahead of time and off the main
+	// thread's busy moments: playing the wave only swaps cached images, so
+	// it never costs the page a frame.
+	const cache = new Map<string, string>();
+	const paint = (ch: string) => {
 		const [ink, halo] = scheme.matches ? [INK.dark, INK.light] : [INK.light, INK.dark];
 		g.clearRect(0, 0, PX, PX);
 		g.font = `${weight} ${size}px "${family}"`;
@@ -62,9 +65,50 @@ export function animateFavicon(link: HTMLLinkElement): () => void {
 		g.lineWidth = STROKE;
 		g.fillText(ch, ox, base);
 		g.strokeText(ch, ox, base);
+	};
+	const draw = (ch = current) => {
+		current = ch;
+		const url = cache.get(ch);
+		if (url) {
+			link.href = url;
+			return;
+		}
+		paint(ch);
 		link.href = canvas.toDataURL('image/png');
 	};
-	const retheme = () => current && draw();
+	/** Draw and encode the frames not yet cached, one per idle moment. */
+	let preparing = false;
+	const prepare = (chars: string[]) => {
+		if (preparing) return;
+		preparing = true;
+		const todo = chars.filter((ch) => !cache.has(ch));
+		const later = (fn: () => void) =>
+			'requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 50);
+		const next = () => {
+			const ch = todo.shift();
+			if (stopped || ch === undefined) {
+				preparing = false;
+				return;
+			}
+			const theme = scheme.matches;
+			paint(ch);
+			canvas.toBlob((blob) => {
+				if (blob && !stopped && scheme.matches === theme) cache.set(ch, URL.createObjectURL(blob));
+				later(next);
+			}, 'image/png');
+		};
+		later(next);
+	};
+	const frames = () => [lib.glyph(idle, 0), ...Array.from({ length: wave.frames }, (_, i) => lib.glyph(wave, i))];
+	const forget = () => {
+		for (const u of cache.values()) URL.revokeObjectURL(u);
+		cache.clear();
+	};
+	const retheme = () => {
+		forget();
+		if (current) draw();
+		prepare(frames());
+	};
 	scheme.addEventListener('change', retheme);
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,11 +132,13 @@ export function animateFavicon(link: HTMLLinkElement): () => void {
 		if (stopped) return;
 		fit();
 		draw(lib.glyph(idle, 0));
+		prepare(frames());
 		if (!matchMedia('(prefers-reduced-motion: reduce)').matches) timer = setTimeout(play, 1500);
 	});
 	return () => {
 		stopped = true;
 		clearTimeout(timer);
 		scheme.removeEventListener('change', retheme);
+		forget();
 	};
 }
