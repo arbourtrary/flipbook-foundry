@@ -1,5 +1,14 @@
-// A Svelte action:  <p use:erosion={{ manifest }}>…</p>
+// Svelte. Most of the time, the component:
+//
+//   <Sandstone font="/sandstone/garamond">
+//     <p>Round the decay of that colossal wreck…</p>
+//   </Sandstone>
+//
+// For finer control, an action:  <p use:erosion={{ manifest }}>…</p>
 // Pass `onChange` to follow progress; `rates` may change while it runs.
+
+export { default as Sandstone } from './Sandstone.svelte';
+export { localStone, httpStone } from './stone';
 
 import { erode, type ErodeOptions, type Eroded } from './runtime';
 

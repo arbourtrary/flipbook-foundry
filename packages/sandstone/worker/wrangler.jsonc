@@ -1,0 +1,51 @@
+// A stone for sandstone text. Deploy with: npx wrangler deploy
+{
+	"name": "sandstone-stone",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-01",
+	// Served at sandstone-stone.<account>.workers.dev; no extra per-version preview addresses.
+	"workers_dev": true,
+	"preview_urls": false,
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "STONE",
+				"class_name": "Stone"
+			}
+		]
+	},
+	// SQLite-backed Durable Objects are on Cloudflare's free plan.
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"Stone"
+			]
+		}
+	],
+	// Each text's public snapshot, <name>.json. Create once: npx wrangler r2 bucket create sandstone
+	"r2_buckets": [
+		{
+			"binding": "SNAPSHOTS",
+			"bucket_name": "sandstone"
+		},
+		{
+			"bucket_name": "sandstone",
+			"binding": "sandstone",
+			"remote": true
+		}
+	],
+	"vars": {
+		// Pages allowed to read and wear the text, comma separated. Local dev adds localhost in .dev.vars.
+		"ORIGINS": "https://arbourtrary.com,https://www.arbourtrary.com",
+		// The fewest minutes in which the whole text could ever wear away.
+		"FASTEST": "360",
+		// Wear per kind of attention (see Rates in ../src/runtime.ts).
+		"RATES": "{\"hover\":1,\"press\":8,\"scroll\":0.6,\"time\":0,\"visit\":0,\"spread\":0.15}",
+		"READERS_PER_ADDRESS": "20"
+	}
+	// Secrets, set once with `npx wrangler secret put <NAME>`:
+	//   TOKEN_SECRET  signs readers' passes
+	//   SEED_KEY      seeds a new text
+	//   STATS_KEY     reads attention (optional)
+}

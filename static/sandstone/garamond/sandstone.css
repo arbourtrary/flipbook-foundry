@@ -1,0 +1,576 @@
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-base.woff2') format('woff2');
+	unicode-range: U+20-7E;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-21.woff2') format('woff2');
+	unicode-range: U+F0000-F0049;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-22.woff2') format('woff2');
+	unicode-range: U+F004A-F0094;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-23.woff2') format('woff2');
+	unicode-range: U+F0095-F00DF;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-24.woff2') format('woff2');
+	unicode-range: U+F00E0-F012A;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-25.woff2') format('woff2');
+	unicode-range: U+F012B-F0175;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-26.woff2') format('woff2');
+	unicode-range: U+F0176-F01C0;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-27.woff2') format('woff2');
+	unicode-range: U+F01C1-F0205;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-28.woff2') format('woff2');
+	unicode-range: U+F0206-F024F;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-29.woff2') format('woff2');
+	unicode-range: U+F0250-F0299;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-2A.woff2') format('woff2');
+	unicode-range: U+F029A-F02E3;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-2B.woff2') format('woff2');
+	unicode-range: U+F02E4-F032E;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-2C.woff2') format('woff2');
+	unicode-range: U+F032F-F0372;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-2D.woff2') format('woff2');
+	unicode-range: U+F0373-F03B9;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-2E.woff2') format('woff2');
+	unicode-range: U+F03BA-F03F6;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-2F.woff2') format('woff2');
+	unicode-range: U+F03F7-F0440;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-30.woff2') format('woff2');
+	unicode-range: U+F0441-F048A;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-31.woff2') format('woff2');
+	unicode-range: U+F048B-F04D4;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-32.woff2') format('woff2');
+	unicode-range: U+F04D5-F051E;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-33.woff2') format('woff2');
+	unicode-range: U+F051F-F0568;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-34.woff2') format('woff2');
+	unicode-range: U+F0569-F05B2;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-35.woff2') format('woff2');
+	unicode-range: U+F05B3-F05FB;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-36.woff2') format('woff2');
+	unicode-range: U+F05FC-F0645;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-37.woff2') format('woff2');
+	unicode-range: U+F0646-F068F;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-38.woff2') format('woff2');
+	unicode-range: U+F0690-F06D9;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-39.woff2') format('woff2');
+	unicode-range: U+F06DA-F0723;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-3A.woff2') format('woff2');
+	unicode-range: U+F0724-F076E;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-3B.woff2') format('woff2');
+	unicode-range: U+F076F-F07B8;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-3C.woff2') format('woff2');
+	unicode-range: U+F07B9-F0803;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-3D.woff2') format('woff2');
+	unicode-range: U+F0804-F084E;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-3E.woff2') format('woff2');
+	unicode-range: U+F084F-F0899;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-3F.woff2') format('woff2');
+	unicode-range: U+F089A-F08E4;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-40.woff2') format('woff2');
+	unicode-range: U+F08E5-F092F;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-41.woff2') format('woff2');
+	unicode-range: U+F0930-F097A;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-42.woff2') format('woff2');
+	unicode-range: U+F097B-F09C5;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-43.woff2') format('woff2');
+	unicode-range: U+F09C6-F0A10;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-44.woff2') format('woff2');
+	unicode-range: U+F0A11-F0A5B;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-45.woff2') format('woff2');
+	unicode-range: U+F0A5C-F0AA6;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-46.woff2') format('woff2');
+	unicode-range: U+F0AA7-F0AF1;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-47.woff2') format('woff2');
+	unicode-range: U+F0AF2-F0B3C;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-48.woff2') format('woff2');
+	unicode-range: U+F0B3D-F0B87;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-49.woff2') format('woff2');
+	unicode-range: U+F0B88-F0BD1;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-4A.woff2') format('woff2');
+	unicode-range: U+F0BD2-F0C1B;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-4B.woff2') format('woff2');
+	unicode-range: U+F0C1C-F0C66;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-4C.woff2') format('woff2');
+	unicode-range: U+F0C67-F0CB1;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-4D.woff2') format('woff2');
+	unicode-range: U+F0CB2-F0CFC;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-4E.woff2') format('woff2');
+	unicode-range: U+F0CFD-F0D47;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-4F.woff2') format('woff2');
+	unicode-range: U+F0D48-F0D91;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-50.woff2') format('woff2');
+	unicode-range: U+F0D92-F0DDC;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-51.woff2') format('woff2');
+	unicode-range: U+F0DDD-F0E26;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-52.woff2') format('woff2');
+	unicode-range: U+F0E27-F0E71;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-53.woff2') format('woff2');
+	unicode-range: U+F0E72-F0EBC;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-54.woff2') format('woff2');
+	unicode-range: U+F0EBD-F0F07;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-55.woff2') format('woff2');
+	unicode-range: U+F0F08-F0F52;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-56.woff2') format('woff2');
+	unicode-range: U+F0F53-F0F9D;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-57.woff2') format('woff2');
+	unicode-range: U+F0F9E-F0FE8;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-58.woff2') format('woff2');
+	unicode-range: U+F0FE9-F1033;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-59.woff2') format('woff2');
+	unicode-range: U+F1034-F107E;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-5A.woff2') format('woff2');
+	unicode-range: U+F107F-F10C9;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-5B.woff2') format('woff2');
+	unicode-range: U+F10CA-F1113;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-5C.woff2') format('woff2');
+	unicode-range: U+F1114-F115D;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-5D.woff2') format('woff2');
+	unicode-range: U+F115E-F11A7;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-5E.woff2') format('woff2');
+	unicode-range: U+F11A8-F11F2;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-5F.woff2') format('woff2');
+	unicode-range: U+F11F3-F1230;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-60.woff2') format('woff2');
+	unicode-range: U+F1231-F1270;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-61.woff2') format('woff2');
+	unicode-range: U+F1271-F12BB;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-62.woff2') format('woff2');
+	unicode-range: U+F12BC-F1306;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-63.woff2') format('woff2');
+	unicode-range: U+F1307-F1351;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-64.woff2') format('woff2');
+	unicode-range: U+F1352-F139C;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-65.woff2') format('woff2');
+	unicode-range: U+F139D-F13E7;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-66.woff2') format('woff2');
+	unicode-range: U+F13E8-F1432;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-67.woff2') format('woff2');
+	unicode-range: U+F1433-F147D;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-68.woff2') format('woff2');
+	unicode-range: U+F147E-F14C8;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-69.woff2') format('woff2');
+	unicode-range: U+F14C9-F1513;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-6A.woff2') format('woff2');
+	unicode-range: U+F1514-F155E;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-6B.woff2') format('woff2');
+	unicode-range: U+F155F-F15A9;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-6C.woff2') format('woff2');
+	unicode-range: U+F15AA-F15F4;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-6D.woff2') format('woff2');
+	unicode-range: U+F15F5-F163F;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-6E.woff2') format('woff2');
+	unicode-range: U+F1640-F168A;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-6F.woff2') format('woff2');
+	unicode-range: U+F168B-F16D5;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-70.woff2') format('woff2');
+	unicode-range: U+F16D6-F1720;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-71.woff2') format('woff2');
+	unicode-range: U+F1721-F176B;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-72.woff2') format('woff2');
+	unicode-range: U+F176C-F17B6;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-73.woff2') format('woff2');
+	unicode-range: U+F17B7-F1801;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-74.woff2') format('woff2');
+	unicode-range: U+F1802-F184C;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-75.woff2') format('woff2');
+	unicode-range: U+F184D-F1897;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-76.woff2') format('woff2');
+	unicode-range: U+F1898-F18E1;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-77.woff2') format('woff2');
+	unicode-range: U+F18E2-F192C;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-78.woff2') format('woff2');
+	unicode-range: U+F192D-F1977;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-79.woff2') format('woff2');
+	unicode-range: U+F1978-F19C1;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-7A.woff2') format('woff2');
+	unicode-range: U+F19C2-F1A0C;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-7B.woff2') format('woff2');
+	unicode-range: U+F1A0D-F1A57;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-7C.woff2') format('woff2');
+	unicode-range: U+F1A58-F1AA2;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-7D.woff2') format('woff2');
+	unicode-range: U+F1AA3-F1AED;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-7E.woff2') format('woff2');
+	unicode-range: U+F1AEE-F1B37;
+	font-display: block;
+}
+@font-face {
+	font-family: 'Garamond Sandstone';
+	src: url('./fonts/garamond-sandstone-mounds.woff2') format('woff2');
+	unicode-range: U+F1B38-F1BEB;
+	font-display: block;
+}

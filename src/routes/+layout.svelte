@@ -44,4 +44,4 @@
 {@render children()}
 
 <!-- The lab has its own tools; everywhere else gets the swarm. -->
-{#if !page.url.pathname.includes('/lab')}<Swarm />{/if}
+{#if !page.url.pathname.includes('/lab') && !page.url.pathname.startsWith('/sandstone/demo')}<Swarm />{/if}

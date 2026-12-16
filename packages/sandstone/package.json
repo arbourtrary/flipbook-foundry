@@ -11,7 +11,9 @@
 		"./react": "./src/react.ts",
 		"./svelte": "./src/svelte.ts",
 		"./engine": "./src/engine.ts",
-		"./ruin": "./src/ruin.ts"
+		"./ruin": "./src/ruin.ts",
+		"./stone": "./src/stone.ts",
+		"./Sandstone.svelte": "./src/Sandstone.svelte"
 	},
 	"peerDependencies": {
 		"react": ">=18"

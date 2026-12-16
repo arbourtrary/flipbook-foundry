@@ -1,0 +1,4 @@
+TOKEN_SECRET=local-only-secret-not-for-production
+SEED_KEY=local-seed
+STATS_KEY=local-stats
+ORIGINS=http://localhost:5173,http://localhost:8000,http://localhost:8001

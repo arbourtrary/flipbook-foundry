@@ -21,6 +21,61 @@ npx tsx scripts/test-sandstone.ts MyFont.ttf             # invariants
 The web app at `/sandstone` does the same in the browser: drop a font,
 tune it, trample the sample, then download a zip.
 
+## In a Svelte page
+
+```svelte
+<script>
+	import { Sandstone } from '@flipbook-foundry/sandstone/svelte';
+</script>
+
+<Sandstone font="/sandstone/garamond">
+	<h1>Ozymandias</h1>
+	<p>I met a traveller from an antique land…</p>
+</Sandstone>
+```
+
+`font` is a folder the baker made. The component loads its stylesheet and
+manifest, sets the text in it, and wears it as people point, double-click,
+scroll and look. Wear is kept in each reader's browser, and every tab of
+theirs follows along live. Add `irreversible` and finished lines fuse into
+drifts for good. Add `rates={{ hover: 2 }}` to change how fast. See it all
+at `/sandstone/demo`.
+
+## One text, worn by everyone
+
+`shared` hands the text to a stone (stone.ts): the one copy, kept where
+you choose, which readers wear together. Changes crumble into every open
+page a frame at a time, and lines others fused cross-fade in.
+
+A stone is built so that nobody can wreck it:
+
+- **Readers never write the text.** They report attention: how far their
+  pointer travelled over each letter, where they clicked, how far they
+  scrolled, how long each letter was on screen. The stone turns that into
+  wear at its own rates. A reader can also propose fusing a line, which the
+  stone takes only over letters it has already worn to sand itself.
+- **Attention is checked against a person.** No reader's totals outrun
+  what the fastest hands could do in the time they have been there (80 em
+  of pointer travel, 4 double-clicks and 6 screens of scrolling a second),
+  and no letter is on screen longer than the time since they last said.
+  Too much is scaled down, never refused.
+- **A storm has a ceiling, not a cliff.** However many readers or bots
+  arrive, the whole text wears no faster than `fastest` minutes would
+  allow. Light wear passes untouched; as a minute's wear nears the
+  ceiling, each further frame counts for less, smoothly. Readers slow
+  their own wear to match, so what they see is what everyone sees.
+- **Failing means freezing.** If the stone cannot be reached, pages stop
+  wearing it. Nothing a reader sends can restore, add or swap a letter.
+
+Deploy one with [worker/](worker/README.md), free on Cloudflare, and pass
+its address: `shared="https://…/s/ozymandias"`. On top of the rules above
+it signs each reader a pass bound to their address and arrival time,
+accepts only your site, caps bodies, rate-limits each address, and counts
+a crowd of new readers from one address as one.
+
+`localStone(key, manifest, config)` runs the same rules in the browser,
+with each tab a reader, for trying it out (the demo's "Everyone").
+
 ## Ephemeral text
 
 Set text in a baked font and it wears away as people use the page. How

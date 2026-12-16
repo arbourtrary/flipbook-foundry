@@ -185,7 +185,7 @@ export function widthOf(chars: string[], m: Manifest): number {
  * A shared store checks this before it overwrites, so no writer can restore
  * a letter, add one, or swap one for another.
  */
-export function isSuccessor(prev: string, next: string, m: Manifest): boolean {
+export function isSuccessor(prev: string, next: string, m: Manifest, only: 'any' | 'fusions' = 'any'): boolean {
 	const { owners } = index(m);
 	const p = Array.from(prev);
 	const n = Array.from(next);
@@ -237,6 +237,7 @@ export function isSuccessor(prev: string, next: string, m: Manifest): boolean {
 			const oa = owners.get(a.codePointAt(0)!);
 			const ob = owners.get(b.codePointAt(0)!);
 			if (!oa || !ob) return false;
+			if (only === 'fusions') return false;
 			if (!oa.some((x) => ob.some((y) => y.ch === x.ch && y.frame >= x.frame))) return false;
 		}
 		i++;
@@ -244,6 +245,15 @@ export function isSuccessor(prev: string, next: string, m: Manifest): boolean {
 	}
 	skip();
 	return i === p.length;
+}
+
+/**
+ * Whether `next` is `prev` with finished lines fused and nothing else: no
+ * letter worn any further. What a server accepts from a reader, whose wear
+ * it works out itself from what the reader did.
+ */
+export function onlyFusions(prev: string, next: string, m: Manifest): boolean {
+	return isSuccessor(prev, next, m, 'fusions');
 }
 
 /** How far a worn text has gone: fused width counts for more than any letter. */
@@ -297,6 +307,8 @@ export interface TextStore {
 	load(): string[] | null | undefined | Promise<string[] | null | undefined>;
 	/** Overwrite it. */
 	save(worn: string[]): void | Promise<void>;
+	/** Others' wear as it lands (other tabs, other readers). */
+	subscribe?(fn: (worn: string[]) => void): () => void;
 }
 
 /** Worn text kept in this browser: for trying irreversible erosion out. */
@@ -317,6 +329,14 @@ export function localTextStore(key: string): TextStore {
 			} catch {
 				// Full or forbidden: the page goes on wearing without keeping it.
 			}
+		},
+		subscribe(fn) {
+			// This reader's other tabs.
+			const on = (e: StorageEvent) => {
+				if (e.key === k && e.newValue) fn(JSON.parse(e.newValue) as string[]);
+			};
+			window.addEventListener('storage', on);
+			return () => window.removeEventListener('storage', on);
 		}
 	};
 }
@@ -325,4 +345,86 @@ export function localTextStore(key: string): TextStore {
 export function isSuccessorAll(prev: string[] | null | undefined, next: string[], m: Manifest): boolean {
 	if (!prev) return true;
 	return prev.length === next.length && prev.every((p, k) => isSuccessor(p, next[k], m));
+}
+
+/**
+ * The lines a reader's copy fused, laid onto the server's: every fused line
+ * in `proposal` that `cur` has not fused yet, over letters `cur` has already
+ * finished and spelt exactly as they fuse, goes in; everything else stays
+ * as `cur` has it. The reader's own wear is never taken (the server works
+ * that out from what they did). Null when the copies do not line up.
+ * `fused` lists, in reading order within this run, which of `cur`'s letters
+ * left.
+ */
+export function applyFusions(cur: string, proposal: string, m: Manifest): { text: string; fused: number[] } | null {
+	const { owners } = index(m);
+	const isLetter = (c: string) => {
+		const o = owners.get(c.codePointAt(0)!);
+		return !!o && m.chars[o[0].ch].length > 1;
+	};
+	const p = Array.from(proposal);
+	const c = Array.from(cur);
+	let i = 0;
+	let j = 0;
+	let letter = 0;
+	let out = '';
+	const fused: number[] = [];
+	const skipC = () => {
+		while (c[i] === ZWSP) i++;
+	};
+	while (j < p.length) {
+		if (p[j] === ZWSP) {
+			j++;
+			continue;
+		}
+		skipC();
+		if (tileWidth(p[j], m)) {
+			let run = '';
+			while (j < p.length && tileWidth(p[j], m)) run += p[j++];
+			const n = Array.from(run).length;
+			// Already fused here.
+			if (c.slice(i, i + n).join('') === run) {
+				out += run + ZWSP;
+				i += n;
+				skipC();
+				continue;
+			}
+			const w = widthOf(Array.from(run), m);
+			let sum = 0;
+			const under: string[] = [];
+			const gone: number[] = [];
+			while (sum < w && i < c.length) {
+				const ch = c[i];
+				if (ch !== ZWSP) {
+					if (tileWidth(ch, m) || !done(ch, m)) return null;
+					const cw = widthOf([ch], m);
+					if (Number.isNaN(cw)) return null;
+					sum += cw;
+					under.push(ch);
+					if (isLetter(ch)) gone.push(letter++);
+				}
+				i++;
+			}
+			if (sum !== w || tilesFor(under, m) !== run) return null;
+			out += run + ZWSP;
+			fused.push(...gone);
+			continue;
+		}
+		if (i >= c.length) return null;
+		const a = c[i];
+		const b = p[j];
+		if (tileWidth(a, m)) return null;
+		if (a !== b) {
+			const oa = owners.get(a.codePointAt(0)!);
+			const ob = owners.get(b.codePointAt(0)!);
+			if (!oa || !ob || !oa.some((x) => ob.some((y) => y.ch === x.ch))) return null;
+		}
+		out += a;
+		if (isLetter(a)) letter++;
+		i++;
+		j++;
+	}
+	skipC();
+	if (i < c.length) return null;
+	return { text: out, fused };
 }

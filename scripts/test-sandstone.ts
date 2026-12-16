@@ -9,7 +9,10 @@ import { trace } from '../packages/sandstone/src/trace.ts';
 import { mulberry32 } from '../packages/sandstone/src/rng.ts';
 import { DEFAULT_BAKE, glyphInputs, parseFont, weatherChar, assemble, planEndings } from '../packages/sandstone/src/bake.ts';
 import { PUA } from '../packages/sandstone/src/font.ts';
-import { isSuccessor, mergeWorn, tilesFor } from '../packages/sandstone/src/ruin.ts';
+import { isSuccessor, mergeWorn, tilesFor, readChar } from '../packages/sandstone/src/ruin.ts';
+import { seedStone, report, letters } from '../packages/sandstone/src/stone.ts';
+import { storm, plausible, newReader, HUMAN } from '../packages/sandstone/src/weather.ts';
+import { DEFAULT_RATES } from '../packages/sandstone/src/runtime.ts';
 
 let failed = 0;
 const check = (ok: boolean, msg: string) => {
@@ -210,6 +213,54 @@ for (const ch of ['N', 'A', 'O', 'g', 'E']) {
 	check(!isSuccessor(`${t}\u200b ${word}`, `${last} ${word}`, m), 'unfusing is refused');
 	check(mergeWorn(`${half} ${word}`, `${word} ${half}`, m) === `${half} ${half}`, 'two readers’ wear merges letter by letter');
 	check(mergeWorn(`${t}\u200b ${word}`, `${last} ${half}`, m) === `${t}\u200b ${half}` || mergeWorn(`${t}\u200b ${word}`, `${last} ${half}`, m) === `${t}\u200b ${word}`, 'a fused line survives a merge');
+
+	// 6. The stone: readers report attention, the stone decides the wear.
+	{
+		const rates = { ...DEFAULT_RATES, hover: 2, visit: 0 };
+		const text = ['BEAD. BEAD.', 'BEAD.'];
+		const cfg = { rates, fastest: 1 };
+		const st = seedStone(text, m);
+		const n = letters(st.worn, m).length;
+		check(n === 15 && st.attention.length === n, `a stone counts its letters (${n})`);
+		const t0 = 1_000_000;
+		const hover = (i: number, em: number) => ({ visit: true, letters: { [i]: [em, 0, 0, 0] } });
+		report(st, m, cfg, 'ann', t0, { attention: hover(0, 0.5), worn: null, version: 0 });
+		report(st, m, cfg, 'ann', t0 + 30_000, { attention: hover(0, 5), worn: null, version: 0 });
+		const f0 = readChar(Array.from(st.worn[0])[0], m)!.frame;
+		check(f0 >= 10 && f0 <= 11, `a reader's hovering wears the letter under it (${f0} frames from 5.5 em at 2 a frame)`);
+		check(st.visits === 1, 'a reader visits once, however often they report');
+		// A flood from one reader: a person cannot hover a million em in a second.
+		const huge = { visit: false, letters: Object.fromEntries(Array.from({ length: n }, (_, i) => [i, [1e6, 1e4, 1e4, 1e4]])) };
+		const fair = plausible(huge, newReader(t0), t0);
+		const sum = (q: number) => Object.values(fair.letters).reduce((a, v) => a + v[q], 0);
+		check(sum(0) <= HUMAN.hover * 2 + 1e-6 && sum(1) <= HUMAN.press * 2 + 1e-6 && Object.values(fair.letters).every((v) => v[2] <= HUMAN.scroll * 2 + 1e-6 && v[3] <= 2), `a flood from one reader is trimmed to two seconds of the fastest person (${Math.round(sum(0))} em hovered of ${1e6 * n})`);
+		// A swarm of new readers each second: the storm keeps the text alive.
+		const swarm = seedStone(text, m);
+		let swarmTook = 0;
+		for (let k = 0; k < 600; k++)
+			swarmTook += report(swarm, m, { rates, fastest: 60 }, `bot${k}`, t0 + k * 100, { attention: { visit: true, letters: Object.fromEntries(Array.from({ length: n }, (_, i) => [i, [160, 8, 12, 2]])) }, worn: null, version: 0 });
+		check(swarmTook <= swarm.life / 60 + 1, `600 new readers in a minute wear no more than the storm allows (${swarmTook} ≤ ${Math.ceil(swarm.life / 60)} frames)`);
+		// Gentle reading passes through the storm untouched.
+		const calm = { at: 0, asked: 0 };
+		check(Math.abs(storm(calm, t0, 10, 1000) - 10) < 0.1, 'light wear passes through the storm untouched');
+		// Fusing: only over letters the stone has finished.
+		const lastOf = (w: string) => Array.from(w).map((c) => String.fromCodePoint(m.chars[c][m.chars[c].length - 1])).join('');
+		const done = seedStone([`${lastOf('BEAD.')} BEAD.`, 'BEAD.'], m);
+		const fusedLine = `${tilesFor(lastOf('BEAD.'), m)}\u200b BEAD.`;
+		const notDone = seedStone(text, m);
+		report(notDone, m, cfg, 'eve', t0, { attention: { visit: false, letters: {} }, worn: [fusedLine, 'BEAD.'], version: 0 });
+		check(notDone.version === 0 && notDone.worn[0] === text[0], 'a reader cannot fuse letters the stone has not finished');
+		done.attention[0][0] = 7;
+		done.attention[5][0] = 3;
+		report(done, m, cfg, 'eve', t0, { attention: { visit: false, letters: {} }, worn: [fusedLine, 'BEAD.'], version: 0 });
+		check(done.version === 1 && done.worn[0] === fusedLine, 'a line the stone has finished fuses when a reader sees it');
+		check(done.attention.length === 10 && done.attention[0][0] === 3 && done.gone[0] === 7, 'attention follows the letters left, and the fused letters’ is kept apart');
+		const stale = report(done, m, cfg, 'eve', t0 + 1000, { attention: hover(0, 50), worn: null, version: 0 });
+		check(stale === 0, 'attention counted against an old version is dropped');
+		const forged = seedStone(text, m);
+		report(forged, m, cfg, 'eve', t0, { attention: { visit: false, letters: {} }, worn: [lastOf('BEAD.') + ' ' + lastOf('BEAD.'), 'BEAD.'], version: 0 });
+		check(forged.worn[0] === text[0], 'a reader’s copy never wears the stone');
+	}
 }
 
 if (failed) {
