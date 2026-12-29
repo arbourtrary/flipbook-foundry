@@ -2,25 +2,12 @@
 	"name": "@flipbook-foundry/sandstone",
 	"version": "0.0.0",
 	"private": true,
-	"description": "Ephemeral type: any font weathered into sandstone, and text set in it that wears away as people read, hover, click and scroll, kept for one reader or shared by all.",
+	"description": "Text that wears away and never grows back: by time, by touch, for one reader or for everyone.",
 	"license": "MIT",
 	"type": "module",
 	"sideEffects": false,
 	"exports": {
-		".": "./src/index.ts",
-		"./react": "./src/react.ts",
-		"./svelte": "./src/svelte.ts",
-		"./engine": "./src/engine.ts",
-		"./ruin": "./src/ruin.ts",
-		"./stone": "./src/stone.ts",
-		"./Sandstone.svelte": "./src/Sandstone.svelte"
-	},
-	"peerDependencies": {
-		"react": ">=18"
-	},
-	"peerDependenciesMeta": {
-		"react": {
-			"optional": true
-		}
+		".": "./kit/sandstone.js",
+		"./engine": "./src/engine.ts"
 	}
 }

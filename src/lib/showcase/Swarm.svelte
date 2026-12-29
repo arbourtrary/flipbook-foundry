@@ -97,7 +97,7 @@
 		document.body.appendChild(canvas);
 
 		const ink = getComputedStyle(document.body).color;
-		const stage = new Stage(canvas, { library, color: ink, pixelRatio: 2, paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() || '#fafaf7' });
+		const stage = new Stage(canvas, { library, color: ink, pixelRatio: 2, paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() || '#ffffff' });
 
 		// Where the scatter starts: the button that was pressed.
 		const r = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect();

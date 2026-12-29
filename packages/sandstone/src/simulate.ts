@@ -1,7 +1,7 @@
 // One glyph, from its outline to a run of weathered states.
 
 import { coverage, flatten, type Grid, type PathCommand } from './raster';
-import { World, EMPTY, ROCK, STONE, DEFAULT_WEATHER, type WeatherParams } from './world';
+import { World, EMPTY, ROCK, STONE, type WeatherParams } from './world';
 
 export interface SimOptions {
 	/** Grains per em. */
@@ -11,7 +11,7 @@ export interface SimOptions {
 	weather: WeatherParams;
 }
 
-export const DEFAULT_SIM: SimOptions = { grain: 96, frames: 64, weather: DEFAULT_WEATHER };
+export { DEFAULT_SIM } from './defaults.ts';
 
 export interface GlyphRun {
 	grid: Grid;

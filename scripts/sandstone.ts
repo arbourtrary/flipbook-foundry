@@ -1,18 +1,20 @@
 // Weather a font into a sandstone flipbook font.
 //
-//   npx tsx scripts/sandstone.ts <font.ttf|otf|woff|woff2> [--out dir] [--chars "..."]
+//   npx tsx scripts/sandstone.ts <font.ttf|otf|woff|woff2> [--out dir] [--chars "éüß"]
 //        [--grain 96] [--frames 64] [--ending 12] [--piles 4] [--smooth 2] [--seed 1]
 //        [--height 1.2] [--strength 0.45] [--wind 0.35] [--trample 0.5] [--strata 0.6]
 //        [--quality 9]    (Brotli 0–11 for the woff2 files)
 //        [--no-cache]     (weather every character again)
+//        (--chars adds to plain English, its quotes and dashes)
+//        [--ttf]          (also write the whole font, to install)
 //
-// Writes <out>/<name>.ttf + .woff2 (installable), <out>/fonts/ chunks,
-// <out>/sandstone.css and <out>/manifest.json for the erosion runtime.
+// Writes the folder a site needs (default ./sandstone): the font, its CSS and
+// data, and packages/sandstone/kit. Put it where the site serves files from.
 //
 // Each character's weathering is cached in node_modules/.cache/sandstone,
 // keyed by the font, the character, the options and the weathering code, so
 // a bake only weathers what changed.
-import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, cp } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { serialize, deserialize } from 'node:v8';
 import { join, basename, dirname } from 'node:path';
@@ -69,7 +71,7 @@ const bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) 
 
 const opts: BakeOptions = {
 	...DEFAULT_BAKE,
-	chars: flag('chars') ?? DEFAULT_BAKE.chars,
+	chars: [...new Set(DEFAULT_BAKE.chars + '‘’“”–—…' + (flag('chars') ?? ''))].join(''),
 	grain: num('grain', DEFAULT_BAKE.grain),
 	frames: num('frames', DEFAULT_BAKE.frames),
 	ending: num('ending', DEFAULT_BAKE.ending),
@@ -177,9 +179,8 @@ for (const { worker } of pool) worker.postMessage(null);
 const built = assemble(font, inputs, runList, opts, flag('family'), { ends, drawn: inputs.map((x) => drawn.get(x.ch) ?? null) });
 console.log(`assembled in ${((performance.now() - t1) / 1000).toFixed(1)}s`);
 const name = basename(src).replace(/\.[^.]+$/, '') + '-sandstone';
-const out = flag('out') ?? join('build', 'sandstone', name);
+const out = flag('out') ?? 'sandstone';
 await mkdir(join(out, 'fonts'), { recursive: true });
-await writeFile(join(out, `${name}.ttf`), new Uint8Array(built.font));
 // Native Brotli on the thread pool, every file at once. Quality 9 is
 // within 5% of 10 at a twelfth of the time.
 const quality = num('quality', 9);
@@ -189,8 +190,8 @@ const brotli = (d: Uint8Array) =>
 			e ? rej(e) : res(new Uint8Array(b.buffer, b.byteOffset, b.byteLength))
 		)
 	);
-const [whole, ...parts] = await Promise.all([built.font, ...built.chunks.map((c) => c.bytes)].map((b) => encodeWoff2(new Uint8Array(b), brotli)));
-await writeFile(join(out, `${name}.woff2`), whole);
+const parts = await Promise.all(built.chunks.map((c) => encodeWoff2(new Uint8Array(c.bytes), brotli)));
+if (args.includes('--ttf')) await writeFile(join(out, `${name}.ttf`), new Uint8Array(built.font));
 let total = 0;
 await Promise.all(
 	built.chunks.map((c, i) => {
@@ -200,4 +201,7 @@ await Promise.all(
 );
 await writeFile(join(out, 'sandstone.css'), built.css.replaceAll('.ttf', '.woff2').replaceAll("format('truetype')", "format('woff2')") + '\n');
 await writeFile(join(out, 'manifest.json'), JSON.stringify(built.manifest));
+const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'sandstone');
+await cp(join(pkg, 'kit'), out, { recursive: true, filter: (f) => !/[\\/](node_modules|\.wrangler)([\\/]|$)/.test(f) });
+await cp(join(pkg, 'README.md'), join(out, 'README.md'));
 console.log(`${built.glyphs} glyphs, ${built.chunks.length} chunks (${(total / 1024).toFixed(0)} KB woff2) → ${out}`);

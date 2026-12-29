@@ -19,7 +19,8 @@ const config = {
 			'flipbook-foundry': 'packages/engine/src',
 			'@flipbook-foundry/stick': 'packages/stick',
 			$rig: 'packages/rig',
-			$sandstone: 'packages/sandstone/src'
+			$sandstone: 'packages/sandstone/src',
+			'$sandstone-kit': 'packages/sandstone/kit'
 		},
 		// GitHub Pages serves the site under /<repo>; BASE_PATH is set in the deploy workflow.
 		paths: { base: process.env.BASE_PATH ?? '' },

@@ -1,4 +1,4 @@
-// Invariants of the sandstone engine. Needs a font to weather:
+// What sandstone promises, engine and kit. Needs a font to weather:
 //   tsx scripts/test-sandstone.ts [font]      (defaults to Cinzel from jsDelivr)
 import { readFile } from 'node:fs/promises';
 import opentype from 'opentype.js';
@@ -7,12 +7,12 @@ import { gridFor } from '../packages/sandstone/src/simulate.ts';
 import { coverage, flatten, type Grid } from '../packages/sandstone/src/raster.ts';
 import { trace } from '../packages/sandstone/src/trace.ts';
 import { mulberry32 } from '../packages/sandstone/src/rng.ts';
-import { DEFAULT_BAKE, glyphInputs, parseFont, weatherChar, assemble, planEndings } from '../packages/sandstone/src/bake.ts';
+import { DEFAULT_BAKE, glyphInputs, parseFont, weatherChar, assemble } from '../packages/sandstone/src/bake.ts';
 import { PUA } from '../packages/sandstone/src/font.ts';
-import { isSuccessor, mergeWorn, tilesFor, readChar } from '../packages/sandstone/src/ruin.ts';
-import { seedStone, report, letters } from '../packages/sandstone/src/stone.ts';
-import { storm, plausible, newReader, HUMAN } from '../packages/sandstone/src/weather.ts';
-import { DEFAULT_RATES } from '../packages/sandstone/src/runtime.ts';
+import type { Manifest } from '../packages/sandstone/src/font.ts';
+import { letter, aged, goneFrom } from '../packages/sandstone/kit/sandstone.js';
+import { wearText, wearHtml } from '../packages/sandstone/kit/wear.mjs';
+import { take } from '../packages/sandstone/kit/server/worker.js';
 
 let failed = 0;
 const check = (ok: boolean, msg: string) => {
@@ -139,128 +139,90 @@ for (const ch of ['N', 'A', 'O', 'g', 'E']) {
 	check([...finals].every((cp) => cp >= PUA), 'mounds live in private use');
 	check(built.chunks.reduce((s, c) => s + c.range.reduce((t, r) => t + r[1] - r[0] + 1, 0), 0) === built.glyphs, 'chunks cover every glyph exactly once');
 
-	// 5. Irreversible erosion: drift tiles, and worn text that only goes one way.
+	// 5. Sand: what stands where letters have gone.
 	const m = built.manifest;
 	const sd = m.sand!;
 	const top = sd.tiles[0].length - 1;
 	check(
-		!!sd && sd.tiles.every((row) => row.length === top + 1 && row.every((cp, k) => glyphOf(cp)?.advanceWidth === 2 ** k)) && sd.wide.every((row) => row.every((cp) => glyphOf(cp)?.advanceWidth === 2 ** top)),
-		`drift tiles at ${sd.levels.length} heights, 2^0…2^${top} units wide, with ${sd.wide[1].length} variants of the widest`
+		sd.tiles.every((row) => row.length === top + 1 && row.every((cp, k) => glyphOf(cp)?.advanceWidth === 2 ** k)) && sd.wide.every((row) => row.every((cp) => glyphOf(cp)?.advanceWidth === 2 ** top)),
+		`strips of sand at ${sd.levels.length} heights, 2^0…2^${top} units wide`
 	);
-	const levelOf = new Map<number, number>();
-	sd.tiles.forEach((row, l) => row.forEach((cp) => levelOf.set(cp, l)));
-	sd.wide.forEach((row, l) => row.forEach((cp) => levelOf.set(cp, l)));
-	const word = 'BEAD.';
-	const widthOfWord = [...word].reduce((s, c) => s + (m.advances?.[c] ?? NaN), 0);
-	const last = [...word].map((c) => String.fromCodePoint(m.chars[c][m.chars[c].length - 1])).join('');
-	const t = tilesFor(last, m);
-	check([...t].reduce((s, c) => s + (glyphOf(c.codePointAt(0)!)?.advanceWidth ?? NaN), 0) === widthOfWord, 'a fused line is exactly as wide as its words');
-	{
-		// No column of a fused line is higher than the sand the drifts left
-		// there, measured from the simulation itself.
-		const ends = planEndings(font, inputs, runs, opts);
-		const s = sd.s;
-		const line = `${word} ${word} ${word}`;
-		const W = [...line].reduce((a, c) => a + (m.advances?.[c] ?? 0), 0);
-		const H = new Array(Math.ceil(W / s)).fill(0);
-		let x = 0;
-		for (const c of line) {
-			const e = ends[inputs.findIndex((g) => g.ch === c)];
-			if (e) {
-				const g = e.final.grid;
-				for (let col = 0; col < g.cols; col++) {
-					let h = 0;
-					for (let r = -g.rowMin; r < g.rows; r++) if (e.final.kind[r * g.cols + col]) h++;
-					const cell = Math.floor((x + (g.colMin + col + 0.5) * s) / s);
-					if (cell >= 0 && cell < H.length) H[cell] = Math.max(H[cell], h);
-				}
-			}
-			x += m.advances?.[c] ?? 0;
-		}
-		const fused = tilesFor([...line].map((c) => String.fromCodePoint(m.chars[c][m.chars[c].length - 1])), m);
-		let higher = 0;
-		let fx = 0;
-		let gap = false;
-		for (const c of fused) {
-			const cp = c.codePointAt(0)!;
-			const w = glyphOf(cp)?.advanceWidth ?? 0;
-			const lv = sd.levels[levelOf.get(cp)!];
-			if (lv === 0 && w >= s) gap = true;
-			for (let cell = Math.floor(fx / s); cell < Math.ceil((fx + w) / s); cell++) if (lv > H[cell]) higher++;
-			fx += w;
-		}
-		check(higher === 0, 'no column of a fused line is higher than the drifts it replaces');
-		check(gap, 'the gaps between words stay bare');
-		check(new Set([...fused].map((c) => levelOf.get(c.codePointAt(0)!))).size >= 3, 'a fused line keeps the rough lie of its drifts');
-	}
-	const at = (s: string, f: (fr: number[]) => number) => [...s].map((c) => String.fromCodePoint(m.chars[c].length > 1 ? m.chars[c][f(m.chars[c])] : m.chars[c][0])).join('');
-	const half = at(word, (fr) => fr.length >> 1);
-	const text = `${word} ${word}`;
-	check(isSuccessor(text, `${half} ${word}`, m), 'wear is a successor');
-	check(!isSuccessor(`${half} ${word}`, text, m), 'restoring a letter is refused');
-	check(!isSuccessor(text, `${word} BEAR.`, m), 'changing a letter is refused');
-	check(!isSuccessor(text, `${word} ${word}!`, m), 'adding a letter is refused');
-	check(isSuccessor(`${last} ${word}`, `${t}\u200b ${word}`, m), 'fusing a finished line is a successor');
-	check(!isSuccessor(`${half} ${word}`, `${t}\u200b ${word}`, m), 'fusing a line with letters left is refused');
-	const higher = [...t].map((c) => {
-		const cp = c.codePointAt(0)!;
-		const l = levelOf.get(cp)!;
-		const k = sd.tiles[l].indexOf(cp);
-		return k >= 0 && l + 1 < sd.levels.length ? String.fromCodePoint(sd.tiles[l + 1][k]) : c;
-	}).join('');
-	check(higher !== t && !isSuccessor(`${last} ${word}`, `${higher}\u200b ${word}`, m), 'a fused line with more sand than its drifts is refused');
-	check(!isSuccessor(`${last} ${word}`, `${tilesFor(`${last}${[...last][0]}`, m)}\u200b ${word}`, m), 'a fused line of the wrong width is refused');
-	check(!isSuccessor(`${t}\u200b ${word}`, `${last} ${word}`, m), 'unfusing is refused');
-	check(mergeWorn(`${half} ${word}`, `${word} ${half}`, m) === `${half} ${half}`, 'two readers’ wear merges letter by letter');
-	check(mergeWorn(`${t}\u200b ${word}`, `${last} ${half}`, m) === `${t}\u200b ${half}` || mergeWorn(`${t}\u200b ${word}`, `${last} ${half}`, m) === `${t}\u200b ${word}`, 'a fused line survives a merge');
+}
 
-	// 6. The stone: readers report attention, the stone decides the wear.
-	{
-		const rates = { ...DEFAULT_RATES, hover: 2, visit: 0 };
-		const text = ['BEAD. BEAD.', 'BEAD.'];
-		const cfg = { rates, fastest: 1 };
-		const st = seedStone(text, m);
-		const n = letters(st.worn, m).length;
-		check(n === 15 && st.attention.length === n, `a stone counts its letters (${n})`);
-		const t0 = 1_000_000;
-		const hover = (i: number, em: number) => ({ visit: true, letters: { [i]: [em, 0, 0, 0] } });
-		report(st, m, cfg, 'ann', t0, { attention: hover(0, 0.5), worn: null, version: 0 });
-		report(st, m, cfg, 'ann', t0 + 30_000, { attention: hover(0, 5), worn: null, version: 0 });
-		const f0 = readChar(Array.from(st.worn[0])[0], m)!.frame;
-		check(f0 >= 10 && f0 <= 11, `a reader's hovering wears the letter under it (${f0} frames from 5.5 em at 2 a frame)`);
-		check(st.visits === 1, 'a reader visits once, however often they report');
-		// A flood from one reader: a person cannot hover a million em in a second.
-		const huge = { visit: false, letters: Object.fromEntries(Array.from({ length: n }, (_, i) => [i, [1e6, 1e4, 1e4, 1e4]])) };
-		const fair = plausible(huge, newReader(t0), t0);
-		const sum = (q: number) => Object.values(fair.letters).reduce((a, v) => a + v[q], 0);
-		check(sum(0) <= HUMAN.hover * 2 + 1e-6 && sum(1) <= HUMAN.press * 2 + 1e-6 && Object.values(fair.letters).every((v) => v[2] <= HUMAN.scroll * 2 + 1e-6 && v[3] <= 2), `a flood from one reader is trimmed to two seconds of the fastest person (${Math.round(sum(0))} em hovered of ${1e6 * n})`);
-		// A swarm of new readers each second: the storm keeps the text alive.
-		const swarm = seedStone(text, m);
-		let swarmTook = 0;
-		for (let k = 0; k < 600; k++)
-			swarmTook += report(swarm, m, { rates, fastest: 60 }, `bot${k}`, t0 + k * 100, { attention: { visit: true, letters: Object.fromEntries(Array.from({ length: n }, (_, i) => [i, [160, 8, 12, 2]])) }, worn: null, version: 0 });
-		check(swarmTook <= swarm.life / 60 + 1, `600 new readers in a minute wear no more than the storm allows (${swarmTook} ≤ ${Math.ceil(swarm.life / 60)} frames)`);
-		// Gentle reading passes through the storm untouched.
-		const calm = { at: 0, asked: 0 };
-		check(Math.abs(storm(calm, t0, 10, 1000) - 10) < 0.1, 'light wear passes through the storm untouched');
-		// Fusing: only over letters the stone has finished.
-		const lastOf = (w: string) => Array.from(w).map((c) => String.fromCodePoint(m.chars[c][m.chars[c].length - 1])).join('');
-		const done = seedStone([`${lastOf('BEAD.')} BEAD.`, 'BEAD.'], m);
-		const fusedLine = `${tilesFor(lastOf('BEAD.'), m)}\u200b BEAD.`;
-		const notDone = seedStone(text, m);
-		report(notDone, m, cfg, 'eve', t0, { attention: { visit: false, letters: {} }, worn: [fusedLine, 'BEAD.'], version: 0 });
-		check(notDone.version === 0 && notDone.worn[0] === text[0], 'a reader cannot fuse letters the stone has not finished');
-		done.attention[0][0] = 7;
-		done.attention[5][0] = 3;
-		report(done, m, cfg, 'eve', t0, { attention: { visit: false, letters: {} }, worn: [fusedLine, 'BEAD.'], version: 0 });
-		check(done.version === 1 && done.worn[0] === fusedLine, 'a line the stone has finished fuses when a reader sees it');
-		check(done.attention.length === 10 && done.attention[0][0] === 3 && done.gone[0] === 7, 'attention follows the letters left, and the fused letters’ is kept apart');
-		const stale = report(done, m, cfg, 'eve', t0 + 1000, { attention: hover(0, 50), worn: null, version: 0 });
-		check(stale === 0, 'attention counted against an old version is dropped');
-		const forged = seedStone(text, m);
-		report(forged, m, cfg, 'eve', t0, { attention: { visit: false, letters: {} }, worn: [lastOf('BEAD.') + ' ' + lastOf('BEAD.'), 'BEAD.'], version: 0 });
-		check(forged.worn[0] === text[0], 'a reader’s copy never wears the stone');
+// 6. The kit, on a ready-made font.
+{
+	const dir = new URL('../static/sandstone/', import.meta.url);
+	const m = JSON.parse(await readFile(new URL('garamond/manifest.json', dir), 'utf8')) as Manifest;
+	const DAY = 86_400_000;
+	const words = 'I met a traveller from an antique land, who said: Two vast and trunkless legs of stone stand in the desert.';
+	const frames = (s: string) => Array.from(s, (c) => letter(c, m)).filter((l) => !!l).map((l) => l.frame / (l.frames.length - 1));
+
+	let back = 0;
+	for (let i = 0; i < 500; i++) for (let t = 0, was = 0; t <= 1; t += 0.01) {
+		const w = aged(i, t);
+		if (w < was) back++;
+		was = w;
 	}
+	check(back === 0 && [...Array(500).keys()].every((i) => aged(i, 0) === 0 && aged(i, 1) === 1), 'time only wears: whole at the start, all sand by the end');
+	check(Object.values(m.chars).every((f) => {
+			const l = f.length > 1 && letter(String.fromCodePoint(f.at(-1)!), m);
+			return !l || l.frame === l.frames.length - 1;
+		}), 'every letter is seen to finish, full stops and commas too');
+
+	// The page a build makes.
+	const from = Date.parse('2026-01-01');
+	const page = (attrs: string) => `<!doctype html><title>I met</title><p data-wear="time" data-from="2026-01-01" ${attrs}>${words.replace('traveller', '<em>traveller</em>')}</p><p>${'untouched'}</p>`;
+	const at = (day: number) => wearHtml(page('data-days="100"'), m, { now: from + day * DAY });
+	const [young, old, dead] = [await at(20), await at(80), await at(100)];
+	const text = (html: string) => html.replace(/^.*?<p[^>]*>/s, '').replace(/<\/p>.*$/s, '').replace(/<[^>]+>/g, '');
+	check(young.report[0].left === young.report[0].letters && old.report[0].left > 0 && old.report[0].left < old.report[0].letters && dead.report[0].left === 0, `a build takes letters off the page as they go (${young.report[0].left}, ${old.report[0].left}, ${dead.report[0].left} left)`);
+	check(frames(text(dead.html)).length === 0 && !/[a-z]/i.test(text(dead.html)), 'nothing in a finished page names a letter');
+	check(dead.html.includes('<p>untouched</p>') && dead.html.includes('<title>I met</title>'), 'the rest of the page is left alone');
+	const gone = goneFrom(/data-gone="([^"]*)"/.exec(old.html)?.[1]);
+	check(gone.size === old.report[0].letters - old.report[0].left && [...gone].every((i) => aged(i, 0.8) >= 1), 'the page says which letters have gone, so the rest keep their places');
+	await wearHtml(old.html, m, { now: from }).then(() => check(false, 'worn twice'), () => check(true, 'a page already worn is refused, not worn twice'));
+	const mine = '<p data-wear="touch">For you &amp; me</p><p data-wear="time">From today</p>';
+	check((await wearHtml(mine, m, { now: from })).html === mine, 'text that wears for one reader is left whole');
+	const hard = '<div data-wear="touch" data-shared="u"><p>One &lt;two&gt;<p>three<br/>four</div><p>after';
+	const some = await wearHtml(hard, m, { wearOf: async () => [1, 1, 1, ...Array(14).fill(0)] });
+	check(some.html.endsWith('&lt;two&gt;<p>three<br/>four</div><p>after') && some.html.includes('data-gone="0-2"'), 'entities, unclosed paragraphs and line breaks survive');
+	await wearHtml(hard, m, { wearOf: async () => [0] }).then(() => check(false, 'a wrong count'), (e) => check(/"letters": 17/.test(e.message), 'a wrong letter count is refused, and says the right one'));
+
+	// Sand must not give the words away: how many dictionary words fit each one's drift?
+	const width = (s: string) => Array.from(wearText([s], m, () => 1).worn[0]).filter((c) => c !== '\u200b').reduce((a, c) => a + 2 ** Math.max(...sd2.map((row) => row.indexOf(c.codePointAt(0)!))), 0);
+	const sd2 = m.sand!.tiles;
+	const some2 = [...new Set((await readFile(new URL('../README.md', import.meta.url), 'utf8') + (await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8'))).toLowerCase().match(/\b[a-z]{2,12}\b/g)!)];
+	const by = new Map<string, number>();
+	for (const w of some2) by.set(`${width(w)}:${w.length}`, (by.get(`${width(w)}:${w.length}`) ?? 0) + 1);
+	const crowd = some2.map((w) => by.get(`${width(w)}:${w.length}`)!).sort((a, b) => a - b);
+	check(crowd[crowd.length >> 1] >= 10, `a lone word's drift fits many words (${crowd[crowd.length >> 1]} of ${some2.length} at the median)`);
+
+	// The server: numbers only go up, and never faster than a text's days allow.
+	const cfg = { letters: 648, days: 90 };
+	const all = Array.from({ length: 648 }, (_, i) => [i, 1]);
+	let st = take(undefined, all, cfg, 0);
+	let hours = 0;
+	let fell = 0;
+	while (st.wear.some((w) => w < 1 - 1e-9)) {
+		const was = st.wear.slice();
+		for (let bot = 0; bot < 20; bot++) st = take(st, all, cfg, hours * 3_600_000);
+		if (st.wear.some((w, i) => w < was[i])) fell++;
+		hours++;
+	}
+	check(Math.abs(hours / 24 - 90) < 0.5, `twenty bots asking for everything, every hour, take ${(hours / 24).toFixed(1)} days`);
+	const bad = [[0, -1], [0, NaN], [-1, 1], [648, 1], [1.5, 1], ['__proto__', 1], [0], null, 'x', [0, '1e9'], [0, Infinity]];
+	const after = take(take(undefined, [[0, 0.5]], cfg, 0), bad, cfg, 0);
+	check(fell === 0 && after.wear.length === 648 && after.wear.every((w) => w >= 0 && w <= 1) && after.wear[0] >= 0.5, 'nothing sent can lower a number, add one or break one');
+	check(take({ wear: Array(648).fill(0.2), left: 0, at: 0 }, [], { letters: 63, days: 90 }, 0).wear.length === 63, 'a text cut short still matches its page');
+	check(take(st, [], cfg, -5 * DAY).wear.every((w) => w > 0.99) && take(undefined, { a: 1 }, cfg, 0).wear.every((w) => w === 0), 'a clock gone back, or nonsense, changes nothing');
+
+	// The ready-made folder carries the kit as it is.
+	const kit = new URL('../packages/sandstone/kit/', import.meta.url);
+	const files = ['sandstone.js', 'wear.mjs', 'package.json', 'server/worker.js', 'server/wrangler.jsonc'];
+	let stale = 0;
+	for (const [f, base] of [...files.map((f) => [f, kit] as const), ['README.md', new URL('../packages/sandstone/', import.meta.url)] as const])
+		if ((await readFile(new URL(`garamond/${f}`, dir), 'utf8').catch(() => '')) !== (await readFile(new URL(f, base), 'utf8'))) stale++;
+	check(stale === 0, 'static/sandstone/garamond has the kit as it is (npm run sandstone:kit)');
 }
 
 if (failed) {

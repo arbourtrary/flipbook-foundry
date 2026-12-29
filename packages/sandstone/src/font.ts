@@ -11,6 +11,7 @@
 import { writeTTF, type SfntGlyph } from './sfnt';
 import { contourKey, type Contour } from './trace';
 import type { PathCommand } from './raster';
+import { GRAINS, grainShapes } from './grains';
 
 export const PUA = 0xf0000;
 
@@ -24,8 +25,6 @@ export interface Frame {
 export interface CharFrames {
 	ch: string;
 	frames: Frame[];
-	/** How high the sand of the last frame stands, column by column (for irreversible erosion). */
-	sand?: { colMin: number; s: number; h: number[] };
 }
 
 export interface FontMeta {
@@ -46,23 +45,23 @@ export interface Manifest {
 	shared: [number, number];
 	/** Units per em. */
 	upm?: number;
+	/** Codepoints of the loose grains of sand. */
+	grains?: number[];
 	/** Every character's advance in font units (the same in all its frames). */
 	advances?: Record<string, number>;
-	/** What irreversible erosion fuses finished lines from (see ruin.ts). */
+	/** What stands where letters have gone (see kit/wear.mjs). */
 	sand?: SandTiles;
 }
 
 export interface SandTiles {
 	/** Width in font units of one column of sand. */
 	s: number;
-	/** Heights in grains a fused line keeps; levels[0] is 0, bare ground. */
+	/** Heights in grains; levels[0] is 0, bare ground. */
 	levels: number[];
 	/** tiles[l][k]: a strip of sand at levels[l], 2^k units wide. */
 	tiles: number[][];
-	/** wide[l]: variants of the widest strip at levels[l], taken in turn so a line never repeats in step. */
+	/** wide[l]: variants of the widest strip at levels[l]. */
 	wide: number[][];
-	/** How high each final mound's sand stands, by codepoint: first column, then heights in base 36. */
-	mounds: Record<string, [number, string]>;
 }
 
 /** A drift tile's outline: a strip of sand `width` units wide at a level (see bake.ts). */
@@ -143,21 +142,18 @@ export function buildFonts(meta: FontMeta, chars: CharFrames[], tiles: TileShape
 		next++;
 	}
 	for (let l = 0; l < levels.length; l++) if (grid[l].length) wide[l].unshift(grid[l][grid[l].length - 1]);
-	const mounds: SandTiles['mounds'] = {};
-	for (const cf of chars) {
-		if (!cf.sand) continue;
-		const cp = shapes.get(frameKeys[cf.ch][frameKeys[cf.ch].length - 1])!.cp;
-		mounds[cp] ??= [cf.sand.colMin, cf.sand.h.map((h) => Math.min(35, h).toString(36)).join('')];
-	}
 	const shared: [number, number] = [sharedStart, next - 1];
+	// Loose grains travel with the plain letters.
+	for (const g of grainShapes(meta.upm)) shapes.set(`grain:${g.cp}`, { ...g, key: `grain:${g.cp}`, users: new Set() });
 
 	const manifest: Manifest = {
 		family: meta.family,
 		chars: Object.fromEntries(chars.map((cf) => [cf.ch, frameKeys[cf.ch].map((k) => shapes.get(k)!.cp)])),
 		shared,
+		grains: GRAINS,
 		upm: meta.upm,
 		advances: Object.fromEntries(chars.map((cf) => [cf.ch, Math.round(cf.frames[0].advance)])),
-		...(tiles.length ? { sand: { s: grainWidth, levels, tiles: grid, wide, mounds } } : {})
+		...(tiles.length ? { sand: { s: grainWidth, levels, tiles: grid, wide } } : {})
 	};
 	const glyphOf = (s: Shape): SfntGlyph => ({ cp: s.cp, advance: s.advance, contours: s.contours, cmds: s.cmds });
 	const all = [...shapes.values()].sort((a, b) => a.cp - b.cp);
@@ -182,7 +178,7 @@ export function buildFonts(meta: FontMeta, chars: CharFrames[], tiles: TileShape
 		const list = all.filter((s) => s.cp >= shared[0]);
 		chunks.push({ file: `${name}-mounds.ttf`, bytes: makeFont(meta, list.map(glyphOf)), range: [shared] });
 	}
-	const css = chunks
+	const faces = chunks
 		.map((c) => {
 			const ranges = mergeRanges(c.range)
 				.map(([a, b]) => (a === b ? `U+${hex(a)}` : `U+${hex(a)}-${hex(b)}`))
@@ -190,8 +186,37 @@ export function buildFonts(meta: FontMeta, chars: CharFrames[], tiles: TileShape
 			return `@font-face {\n\tfont-family: '${meta.family}';\n\tsrc: url('./fonts/${c.file}') format('truetype');\n\tunicode-range: ${ranges};\n\tfont-display: block;\n}`;
 		})
 		.join('\n');
-	return { font, chunks, css, manifest, glyphs: all.length };
+	return { font, chunks, css: `${faces}\n${pageStyles(meta.family)}`, manifest, glyphs: all.length };
 }
+
+/** What any element with data-wear needs. */
+export const pageStyles = (family: string) => `
+[data-wear] {
+	font-family: '${family}';
+}
+/* A finger rubs sideways and still scrolls up and down. */
+[data-wear~='touch'] {
+	touch-action: pan-y pinch-zoom;
+}
+/* Hidden until it is as worn as it should be, so the whole text never flashes. If the script fails, it shows. */
+@media (scripting: enabled) {
+	[data-wear]:not([data-ready]) {
+		animation: sandstone-wait 3s step-end;
+	}
+	[data-ready] {
+		animation: sandstone-show 300ms ease-out;
+	}
+}
+@keyframes sandstone-wait {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes sandstone-show {
+	from {
+		opacity: 0;
+	}
+}`;
 
 function mergeRanges(rs: [number, number][]): [number, number][] {
 	const s = [...rs].sort((a, b) => a[0] - b[0]);

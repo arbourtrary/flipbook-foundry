@@ -496,7 +496,7 @@ export function inhabit(opts: InhabitOptions): Inhabited {
 	const linger = opts.linger ?? 30;
 	const de = document.documentElement;
 	const ink = getComputedStyle(document.body).color;
-	const paper = getComputedStyle(de).getPropertyValue('--paper').trim() || '#fafaf7';
+	const paper = getComputedStyle(de).getPropertyValue('--paper').trim() || '#ffffff';
 
 	// Two canvases sharing one window: figures, and peekers clipped to stay
 	// behind their boxes.

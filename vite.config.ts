@@ -33,6 +33,8 @@ function labPicks(): Plugin {
 
 export default defineConfig({
 	plugins: [sveltekit(), labPicks()],
+	// Finds its WebAssembly next to itself, so it must stay where it is.
+	optimizeDeps: { exclude: ['brotli-wasm'] },
 	// The site imports the workspace packages from source.
 	server: { fs: { allow: ['packages'] } }
 });
