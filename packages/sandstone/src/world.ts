@@ -82,22 +82,7 @@ export interface WeatherParams {
 	maxSteps: number;
 }
 
-export const DEFAULT_WEATHER: WeatherParams = {
-	heightM: 1.2,
-	tensileMPa: 0.45,
-	wind: 0.35,
-	trample: 0.5,
-	strata: 0.6,
-	spill: 0.4,
-	deflate: 0.3,
-	rate: 1 / 50,
-	gradual: true,
-	crumb: 3,
-	pace: 0.006,
-	loadMax: 4,
-	seed: 1,
-	maxSteps: 2400
-};
+export { DEFAULT_WEATHER } from './defaults.ts';
 
 // Forward bond directions from a cell: E, N, NE, NW. Every bond is stored
 // once, on the cell it leaves from.

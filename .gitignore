@@ -37,3 +37,6 @@ packages/engine/LICENSE
 
 # Fonts for local experiments only: not ours to redistribute
 /static/local-fonts
+
+# Worker secrets for local runs
+.dev.vars

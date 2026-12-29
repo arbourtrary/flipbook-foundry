@@ -1,0 +1,18 @@
+// Put your texts under TEXTS, then: npx wrangler deploy
+{
+	"name": "sandstone",
+	"main": "worker.js",
+	"compatibility_date": "2026-12-01",
+	"vars": {
+		"TEXTS": {
+			// The name in data-shared="https://…/ephemera".
+			// letters: wear.mjs tells you how many.
+			// days: the soonest the whole text could ever be gone.
+			"ephemera": { "letters": 648, "days": 90 }
+		}
+	},
+	// When to rebuild the site each day (UTC). Needs: npx wrangler secret put DEPLOY_HOOK
+	"triggers": { "crons": ["0 4 * * *"] },
+	"durable_objects": { "bindings": [{ "name": "WEAR", "class_name": "Wear" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Wear"] }]
+}

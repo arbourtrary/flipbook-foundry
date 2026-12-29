@@ -65,4 +65,10 @@
 		outline: 1px solid var(--accent);
 		outline-offset: -1px;
 	}
+	/* iOS zooms the page into anything smaller. */
+	@media (pointer: coarse) {
+		.n {
+			font-size: 16px;
+		}
+	}
 </style>

@@ -2,8 +2,8 @@
 // run per character in workers and the assembly runs once at the end.
 
 import opentype from 'opentype.js';
-import { simulateGlyph, gridFor, DEFAULT_SIM, type SimOptions, type GlyphRun } from './simulate';
-import { endings, heights, type Ending } from './piles';
+import { simulateGlyph, gridFor, type SimOptions, type GlyphRun } from './simulate';
+import { endings, type Ending } from './piles';
 import { buildFonts, type Built, type CharFrames, type TileShape } from './font';
 import { SAND, STONE } from './world';
 import { shaper, outline } from './render';
@@ -23,9 +23,7 @@ export interface BakeOptions extends SimOptions {
 	smooth: number;
 }
 
-export const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('');
-
-export const DEFAULT_BAKE: BakeOptions = { ...DEFAULT_SIM, chars: ASCII, ending: 12, piles: 4, smooth: 2 };
+export { ASCII, DEFAULT_BAKE } from './defaults.ts';
 
 export interface GlyphInput {
 	ch: string;
@@ -69,10 +67,14 @@ export function renderRun(input: GlyphInput, run: GlyphRun, smooth: number): Gly
 	return run;
 }
 
+/** A name-table entry. Names are grouped by platform, and a font may fill in only one. */
+function nameOf(font: opentype.Font, ...keys: string[]): string | undefined {
+	const by = font.names as unknown as Record<string, Record<string, Record<string, string>> | undefined>;
+	return [by.windows, by.macintosh, by.unicode].flatMap((n) => keys.map((k) => n?.[k]?.en)).find(Boolean);
+}
+
 export function familyName(font: opentype.Font): string {
-	const n = font.names as unknown as Record<string, Record<string, string>>;
-	const fam = n.fontFamily?.en ?? n.preferredFamily?.en ?? 'Font';
-	return `${fam} Sandstone`;
+	return `${nameOf(font, 'preferredFamily', 'fontFamily') ?? 'Font'} Sandstone`;
 }
 
 /** Every character's way from its last stone to a shared drift, aligned with `inputs`; null where it has no run. */
@@ -134,24 +136,22 @@ export function assemble(
 				...(run.outlines ?? run.frames.slice(1).map((kind) => outline(sh!, kind))).map((contours) => ({ contours, advance: x.advance })),
 				...drawn.kinds.map((contours) => ({ contours, advance: x.advance })),
 				{ contours: drawn.mound, advance: end.final.advance }
-			],
-			sand: { colMin: end.final.grid.colMin, s: end.final.grid.s, h: heights(end.final.kind.map((k) => (k ? 1 : 0)), end.final.grid) }
+			]
 		};
 	});
-	// What fused lines are spelt from: strips of sand at a few heights.
+	// What stands where letters have gone: strips of sand at a few heights.
 	const tiles = driftTiles(font.unitsPerEm, opts.grain, opts.smooth);
 	const grainWidth = Math.max(1, Math.round(font.unitsPerEm / opts.grain));
 	const os2 = (font.tables as Record<string, Record<string, number>>).os2;
 	const hhea = (font.tables as Record<string, Record<string, number>>).hhea;
-	const names = font.names as unknown as Record<string, Record<string, string>>;
 	return buildFonts(
 		{
 			family,
 			upm: font.unitsPerEm,
 			ascender: hhea?.ascender ?? os2?.sTypoAscender ?? font.ascender,
 			descender: hhea?.descender ?? os2?.sTypoDescender ?? font.descender,
-			copyright: names.copyright?.en,
-			license: names.license?.en
+			copyright: nameOf(font, 'copyright'),
+			license: nameOf(font, 'license')
 		},
 		chars,
 		tiles,
@@ -161,10 +161,7 @@ export function assemble(
 }
 
 /**
- * Heights in grains a fused line's sand keeps: each stretch of it drops to
- * the highest of these at or below the lowest sand around it, so fusing
- * only ever takes sand away, and a drift's exact shape is lost with its
- * letters.
+ * Heights in grains of the sand that stands where letters have gone.
  */
 export const SAND_LEVELS = [0, 1, 2, 3, 4, 5, 6, 8, 10, 13, 17, 22, 28, 35];
 /** Variants of each level's widest strip. */
@@ -173,7 +170,7 @@ const WIDE_VARIANTS = 3;
 /**
  * The drift tiles: at each level, strips 2^k units wide for k up to about
  * half an em (small enough that browsers keep each as a bitmap), and
- * variants of the widest. Level 0 is bare ground, for word gaps.
+ * variants of the widest. Level 0 is bare ground.
  */
 export function driftTiles(upm: number, grain: number, smooth: number): TileShape[] {
 	let top = 0;
@@ -199,10 +196,7 @@ function strip(width: number, h: number, level: number, variant: number, upm: nu
 		const hc = Math.max(1, h - (u < 0.12 ? 2 : u < 0.4 ? 1 : 0));
 		for (let r = r0; r < r0 + hc && r < rows; r++) kind[r * cols + c] = SAND;
 	}
-	// A little thinner than the sand it replaces: its grains fall in other
-	// places than the drifts' did, so it keeps fewer of them.
 	const contours = outline(shaper(g, smooth, null, null), kind)
-		.filter((_, k) => mix(hashSeed('thin', level, width, variant, k)) / 4294967296 >= THIN)
 		.map((c) => clipX(c, 0, width))
 		.filter((c) => c.length >= 6);
 	return { width, level, variant, contours };
@@ -214,9 +208,6 @@ function mix(x: number): number {
 	x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
 	return (x ^ (x >>> 16)) >>> 0;
 }
-
-/** Share of grains a fused line drops from the floor it replaces. */
-const THIN = 0;
 
 /** A contour cut to lo ≤ x ≤ hi (Sutherland–Hodgman, both sides). */
 function clipX(c: Contour, lo: number, hi: number): Contour {
